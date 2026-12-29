@@ -441,7 +441,35 @@ async function handleApi(req, res, url) {
     const status = ['OK', 'Low', 'Out'].includes(b.status) ? b.status : s.status;
     const enabled = b.enabled !== undefined ? (b.enabled ? 1 : 0) : s.enabled;
     const kind = ['bottle', 'shaker'].includes(b.kind) ? b.kind : s.kind;
-    db.prepare('UPDATE spices SET status = ?, enabled = ?, kind = ? WHERE id = ?').run(status, enabled, kind, id);
+    const nameEn = b.name_en !== undefined ? (cleanText(b.name_en, 50) || s.name_en) : s.name_en;
+    const nameZh = b.name_zh !== undefined ? cleanText(b.name_zh, 30) : (s.name_zh || '');
+    const clash = db.prepare('SELECT id FROM spices WHERE lower(name_en) = lower(?) AND id != ?').get(nameEn, id);
+    if (clash) return send(400, { error: '名字已存在' });
+    db.prepare('UPDATE spices SET status = ?, enabled = ?, kind = ?, name_en = ?, name_zh = ? WHERE id = ?').run(status, enabled, kind, nameEn, nameZh, id);
+    if (nameEn !== s.name_en) {
+      const recipes = db.prepare('SELECT id, spices FROM recipes').all();
+      for (const r of recipes) {
+        const list = JSON.parse(r.spices || '[]');
+        if (list.includes(s.name_en)) {
+          const next = [...new Set(list.map(x => x === s.name_en ? nameEn : x))];
+          db.prepare('UPDATE recipes SET spices = ? WHERE id = ?').run(JSON.stringify(next), r.id);
+        }
+      }
+    }
+    return send(200, { ok: true, data: getAllData() });
+  }
+  if (spiceMatch && method === 'DELETE') {
+    const id = Number(spiceMatch[1]);
+    const s = db.prepare('SELECT * FROM spices WHERE id = ?').get(id);
+    if (!s) return send(404, { error: 'NOT_FOUND' });
+    db.prepare('DELETE FROM spices WHERE id = ?').run(id);
+    const recipes = db.prepare('SELECT id, spices FROM recipes').all();
+    for (const r of recipes) {
+      const list = JSON.parse(r.spices || '[]');
+      if (list.includes(s.name_en)) {
+        db.prepare('UPDATE recipes SET spices = ? WHERE id = ?').run(JSON.stringify(list.filter(x => x !== s.name_en)), r.id);
+      }
+    }
     return send(200, { ok: true, data: getAllData() });
   }
   if (pathname === '/api/spices' && method === 'POST') {

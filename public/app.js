@@ -44,7 +44,8 @@ const DEFAULT_SHELF = { chilled: 4, frozen: 30, ambient: 14 };
 const TAB_LABEL = { fridge: 'Fridge', spices: 'Spices', recipes: 'Recipes' };
 const FALLBACK_PROMPT = 'Recognize the food ingredients from my photo. Output ONLY a strict JSON array with no markdown. Each item: name_en, name_zh, category (meat, veg, dairy, fruit, other), location (chilled, frozen, ambient), quantity, unit, shelf_days (integer days until expiry)';
 
-const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manualLoc: 'chilled', manualDays: 4, prompt: FALLBACK_PROMPT };
+const defaultManual = () => ({ name: '', zh: '', loc: 'chilled', days: 4, qty: '1', unit: '', cat: 'other', tpl: '' });
+const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manualLoc: 'chilled', manualDays: 4, manual: defaultManual(), prompt: FALLBACK_PROMPT };
 
 function toast(msg) {
   const el = $('#toast');
@@ -152,7 +153,7 @@ function renderSpices() {
   return `<div class="rows">${list.map(s => `
     <div class="row">
       <div class="row-main">
-        <div class="row-name">${esc(s.name_en)}${s.name_zh ? `<span class="zh-inline">${esc(s.name_zh)}</span>` : ''}</div>
+        <button class="spice-name-btn" data-act="edit-spice" data-id="${s.id}">${esc(s.name_en)}${s.name_zh ? `<span class="zh-inline">${esc(s.name_zh)}</span>` : ''}</button>
       </div>
       <div class="spice-right">
         <button class="kind-icon" data-act="toggle-kind" data-id="${s.id}" aria-label="kind">${kindSvg(s.kind)}</button>
@@ -178,6 +179,8 @@ function recipeCard(r, mode) {
     <div class="card-actions">
       <a href="${esc(xhsUrl(r.xhs_query || r.title))}" target="_blank" rel="noopener" data-stop="1">去小红书搜</a>
       ${mode === 'ai' ? `<button class="muted" data-act="save-ai-recipe" data-id="${r.id}">保存</button>` : ''}
+      <span style="flex:1"></span>
+      <button class="card-del" data-act="del-recipe" data-id="${r.id}">删除</button>
     </div>
   </div>`;
 }
@@ -198,23 +201,42 @@ function openSheet(title, html, rightHtml = '') {
   $('#sheet-root').innerHTML = `<div class="backdrop" data-act="backdrop">
     <div class="sheet" role="dialog">
       <div class="sheet-bar"><div class="sheet-title">${esc(title)}</div><div style="display:flex;gap:14px;align-items:center">${rightHtml}<button class="muted" data-act="close-sheet">关闭</button></div></div>
-      ${html}
+      <div class="sheet-body">${html}</div>
     </div>
   </div>`;
+  document.body.classList.add('sheet-open');
+  syncViewport();
 }
 function closeSheet() {
   S.sheet = null;
   S.importPreview = null;
   $('#sheet-root').innerHTML = '';
+  document.body.classList.remove('sheet-open');
+}
+function syncViewport() {
+  const vv = window.visualViewport;
+  if (vv) {
+    document.documentElement.style.setProperty('--vv-h', vv.height + 'px');
+    document.documentElement.style.setProperty('--vv-top', vv.offsetTop + 'px');
+    document.body.classList.toggle('kb-open', window.innerHeight - vv.height > 120);
+  } else {
+    document.body.classList.remove('kb-open');
+  }
 }
 
 function openAddItem(mode = 'manual') {
   S.sheet = { type: 'add-item', mode };
-  if (mode === 'manual') {
-    S.manualLoc = 'chilled';
-    S.manualDays = 4;
-  }
+  S.manualLoc = S.manual.loc;
+  S.manualDays = Number(S.manual.days) || DEFAULT_SHELF[S.manualLoc] || 4;
   renderAddItemSheet();
+}
+function saveManualForm() {
+  if (!$('#f-name')) return;
+  S.manual = {
+    name: $('#f-name').value, zh: $('#f-zh').value, loc: S.manualLoc,
+    days: $('#f-days').value, qty: $('#f-qty').value, unit: $('#f-unit').value,
+    cat: $('#f-cat').value, tpl: ($('#f-tpl') && $('#f-tpl').value) || ''
+  };
 }
 
 function renderAddItemSheet() {
@@ -228,23 +250,23 @@ function renderAddItemSheet() {
     body = `
       <div class="field"><label>模板</label><select id="f-tpl" data-act="pick-tpl">
         <option value="">选择常见食材</option>
-        ${TEMPLATES.map((t, i) => `<option value="${i}">${esc(t[0])} ${esc(t[1])}</option>`).join('')}
+        ${TEMPLATES.map((t, i) => `<option value="${i}" ${String(S.manual.tpl) === String(i) ? 'selected' : ''}>${esc(t[0])} ${esc(t[1])}</option>`).join('')}
       </select></div>
       <div class="grid2">
-        <div class="field"><label>Name</label><input id="f-name" placeholder="English"></div>
-        <div class="field"><label>中文名</label><input id="f-zh" placeholder="可选"></div>
+        <div class="field"><label>Name</label><input id="f-name" placeholder="English" value="${esc(S.manual.name)}"></div>
+        <div class="field"><label>中文名</label><input id="f-zh" placeholder="可选" value="${esc(S.manual.zh)}"></div>
       </div>
       <div class="field"><label>位置</label><div class="choice-row" id="f-locs">
         ${Object.entries(LOC_LABEL).map(([k, v]) => `<button class="choice ${S.manualLoc === k ? 'active' : ''}" data-act="manual-loc" data-loc="${k}">${v}</button>`).join('')}
       </div></div>
       <div class="grid2">
-        <div class="field"><label>数量</label><input id="f-qty" type="number" step="any" value="1"></div>
-        <div class="field"><label>单位</label><input id="f-unit" placeholder="g / pcs / bag"></div>
+        <div class="field"><label>数量</label><input id="f-qty" type="number" step="any" value="${esc(S.manual.qty)}"></div>
+        <div class="field"><label>单位</label><input id="f-unit" placeholder="g / pcs / bag" value="${esc(S.manual.unit)}"></div>
       </div>
       <div class="grid2">
-        <div class="field"><label>保质天数</label><input id="f-days" type="number" value="${S.manualDays}"></div>
+        <div class="field"><label>保质天数</label><input id="f-days" type="number" value="${esc(S.manual.days)}"></div>
         <div class="field"><label>分类</label><select id="f-cat">
-          <option value="meat">Meat</option><option value="veg">Veg</option><option value="dairy">Dairy</option><option value="fruit">Fruit</option><option value="other" selected>Other</option>
+          ${[['meat','Meat'],['veg','Veg'],['dairy','Dairy'],['fruit','Fruit'],['other','Other']].map(([v,l]) => `<option value="${v}" ${S.manual.cat === v ? 'selected' : ''}>${l}</option>`).join('')}
         </select></div>
       </div>
       <div class="btn-row"><button class="primary-btn" data-act="submit-item">确认</button></div>`;
@@ -284,7 +306,8 @@ function openEditItem(id) {
     </div>
     <div class="field"><label>剩余天数 · 到期 ${esc(it.expires_at)}</label><input id="e-days" type="number" value="${it.days_left}"></div>
     <div class="btn-row">
-      <button class="btn-danger" data-act="eat-item" data-id="${it.id}">吃掉</button>
+      <button class="btn-danger" data-act="del-item" data-id="${it.id}">删除</button>
+      <button class="ghost-btn" data-act="eat-item" data-id="${it.id}">吃掉</button>
       <button class="primary-btn" data-act="save-item" data-id="${it.id}">保存</button>
     </div>`;
   openSheet('食材', html);
@@ -299,9 +322,28 @@ function openSpiceSheet() {
         <input type="checkbox" ${s.enabled ? 'checked' : ''} data-spice-check="${s.id}" style="width:18px;height:18px;accent-color:#141414;flex-shrink:0">
         <span>${esc(s.name_en)}${s.name_zh ? `<span class="zh-inline">${esc(s.name_zh)}</span>` : ''}</span>
       </label>
+      <button class="btn-danger" style="padding:6px 2px;font-size:13px" data-act="del-spice" data-id="${s.id}">删除</button>
     </div>`).join('')}</div>
-    <div class="field" style="margin-top:16px"><label>自定义</label><input id="sp-new" placeholder="English name"></div>
+    <div class="grid2" style="margin-top:16px"><div class="field"><label>自定义</label><input id="sp-new" placeholder="English name"></div><div class="field"><label>中文名</label><input id="sp-zh" placeholder="可选"></div></div>
     <div class="btn-row"><button class="primary-btn" data-act="add-custom-spice">确认</button></div>`;
+  openSheet('调料', html);
+}
+
+function openEditSpice(id) {
+  const s = (S.data.spices || []).find(x => x.id === id);
+  if (!s) return;
+  S.sheet = { type: 'edit-spice', id, kind: s.kind || 'bottle' };
+  const html = `
+    <div class="field"><label>Name</label><input id="es-name" value="${esc(s.name_en)}"></div>
+    <div class="field"><label>中文名</label><input id="es-zh" value="${esc(s.name_zh || '')}"></div>
+    <div class="field"><label>形态</label><div class="choice-row">
+      <button class="choice ${S.sheet.kind === 'bottle' ? 'active' : ''}" data-act="edit-spice-kind" data-kind="bottle">瓶装</button>
+      <button class="choice ${S.sheet.kind === 'shaker' ? 'active' : ''}" data-act="edit-spice-kind" data-kind="shaker">撒罐</button>
+    </div></div>
+    <div class="btn-row">
+      <button class="btn-danger" data-act="del-spice" data-id="${s.id}">删除</button>
+      <button class="primary-btn" data-act="save-spice" data-id="${s.id}">保存</button>
+    </div>`;
   openSheet('调料', html);
 }
 
@@ -339,7 +381,7 @@ function openRecipeForm(id) {
     </div></div>
     <div class="field"><label>步骤</label><textarea id="r-steps" placeholder="每行一步">${esc(r ? r.steps : '')}</textarea></div>
     <div class="field"><label>小红书关键词</label><input id="r-xhs" value="${esc(r ? r.xhs_query : '')}" placeholder="默认同菜名"></div>
-    <div class="btn-row"><button class="primary-btn" data-act="save-recipe-form">保存</button></div>`;
+    <div class="btn-row">${r ? `<button class="btn-danger" data-act="del-recipe" data-id="${r.id}">删除</button>` : ''}<button class="primary-btn" data-act="save-recipe-form">保存</button></div>`;
   openSheet(r ? '编辑菜谱' : '新菜谱', html);
 }
 
@@ -378,16 +420,21 @@ async function handleAct(act, el, e) {
   if (act === 'filter') { S.filter = el.dataset.f; render(); return; }
   if (act === 'close-sheet') return closeSheet();
   if (act === 'backdrop') { if (e.target === el) closeSheet(); return; }
-  if (act === 'add-item') return openAddItem('manual');
+  if (act === 'add-item') { S.manual = defaultManual(); S.importPreview = null; return openAddItem('manual'); }
   if (act === 'add-item-mode') {
+    saveManualForm();
     if (S.sheet && S.sheet.mode === 'paste') S.pasteText = ($('#paste-text') && $('#paste-text').value) || S.pasteText;
     openAddItem(el.dataset.mode);
     return;
   }
   if (act === 'manual-loc') {
+    saveManualForm();
     S.manualLoc = el.dataset.loc;
     S.manualDays = DEFAULT_SHELF[S.manualLoc] || 4;
-    renderAddItemSheet();
+    S.manual.loc = S.manualLoc;
+    S.manual.days = S.manualDays;
+    el.parentElement.querySelectorAll('.choice').forEach(b => b.classList.toggle('active', b.dataset.loc === S.manualLoc));
+    if ($('#f-days')) $('#f-days').value = S.manualDays;
     return;
   }
   if (act === 'submit-item') {
@@ -399,6 +446,8 @@ async function handleAct(act, el, e) {
       quantity: Number($('#f-qty').value) || 1, unit: $('#f-unit').value.trim(), shelf_days: shelf
     });
     S.data = r.data;
+    S.manual = defaultManual();
+    S.manualLoc = 'chilled';
     closeSheet();
     render();
     toast('已入库');
@@ -475,6 +524,14 @@ async function handleAct(act, el, e) {
     toast('吃掉');
     return;
   }
+  if (act === 'del-item') {
+    const r = await api('/api/items/' + Number(el.dataset.id), 'DELETE');
+    S.data = r.data;
+    closeSheet();
+    render();
+    toast('已删除');
+    return;
+  }
 
   if (act === 'spice-status') {
     const id = Number(el.dataset.id);
@@ -498,10 +555,37 @@ async function handleAct(act, el, e) {
   if (act === 'add-custom-spice') {
     const name = $('#sp-new').value.trim();
     if (!name) return toast('填名字');
-    const r = await api('/api/spices', 'POST', { name_en: name });
+    const r = await api('/api/spices', 'POST', { name_en: name, name_zh: ($('#sp-zh') && $('#sp-zh').value.trim()) || '' });
     S.data = r.data;
     render();
     openSpiceSheet();
+    return;
+  }
+  if (act === 'edit-spice') return openEditSpice(Number(el.dataset.id));
+  if (act === 'edit-spice-kind') {
+    S.sheet.kind = el.dataset.kind;
+    el.parentElement.querySelectorAll('.choice').forEach(b => b.classList.toggle('active', b.dataset.kind === S.sheet.kind));
+    return;
+  }
+  if (act === 'save-spice') {
+    const name = $('#es-name').value.trim();
+    if (!name) return toast('填名字');
+    const r = await api('/api/spices/' + Number(el.dataset.id), 'PATCH', {
+      name_en: name, name_zh: $('#es-zh').value.trim(), kind: S.sheet.kind
+    });
+    S.data = r.data;
+    closeSheet();
+    render();
+    toast('已保存');
+    return;
+  }
+  if (act === 'del-spice') {
+    const wasManage = S.sheet && S.sheet.type === 'spices';
+    const r = await api('/api/spices/' + Number(el.dataset.id), 'DELETE');
+    S.data = r.data;
+    render();
+    if (wasManage) openSpiceSheet(); else closeSheet();
+    toast('已删除');
     return;
   }
   if (act === 'gen-recipes') {
@@ -565,14 +649,28 @@ async function handleAct(act, el, e) {
   }
 }
 
+function askConfirm(el) {
+  if (el.dataset.confirm === '1') return true;
+  el.dataset.confirm = '1';
+  el.dataset.orig = el.textContent;
+  el.textContent = '确认删除';
+  el.classList.add('confirming');
+  setTimeout(() => {
+    if (!el.isConnected) return;
+    el.dataset.confirm = '';
+    el.textContent = el.dataset.orig || '删除';
+    el.classList.remove('confirming');
+  }, 3000);
+  return false;
+}
+
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const act = el.dataset.act;
-  if (act === 'gen-recipes' || act === 'parse-import' || act === 'submit-item') return void handleAct(act, el, e).catch(err => toast(err.message));
-  if (['save-item', 'eat-item', 'confirm-import', 'save-recipe-form', 'del-recipe', 'save-ai-recipe', 'add-custom-spice'].includes(act)) {
+  if (['del-item', 'del-spice', 'del-recipe'].includes(act)) {
     e.preventDefault();
-    return void handleAct(act, el, e).catch(err => toast(err.message));
+    if (!askConfirm(el)) return;
   }
   handleAct(act, el, e).catch(err => toast(err.message));
 });
@@ -591,12 +689,29 @@ document.addEventListener('change', e => {
     $('#f-days').value = tpl[4];
     $('#f-cat').value = tpl[2];
     document.querySelectorAll('#f-locs .choice').forEach(b => b.classList.toggle('active', b.dataset.loc === tpl[3]));
+    saveManualForm();
   }
   if (t.dataset.spiceCheck) {
     const id = Number(t.dataset.spiceCheck);
     api('/api/spices/' + id, 'PATCH', { enabled: t.checked }).then(r => { S.data = r.data; render(); }).catch(err => toast(err.message));
   }
 });
+
+document.addEventListener('focusin', e => {
+  const t = e.target;
+  if (!t.matches || !t.matches('input, textarea, select')) return;
+  if (t.type === 'checkbox' || t.type === 'button') return;
+  setTimeout(() => {
+    if (document.activeElement !== t) return;
+    syncViewport();
+    t.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, 320);
+});
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncViewport);
+  window.visualViewport.addEventListener('scroll', syncViewport);
+}
+window.addEventListener('resize', syncViewport);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && S.user) loadData(true);
