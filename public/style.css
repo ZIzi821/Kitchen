@@ -123,3 +123,10 @@ body.kb-open .sheet-body { padding-bottom: 16px; }
 input, select, textarea { font-size: 16px !important; }
 body.kb-open .backdrop { display: block; background: rgba(0,0,0,0.18); top: 0 !important; bottom: 0; height: auto !important; }
 body.kb-open .sheet { position: fixed; left: 0; right: 0; margin: 0 auto; border-radius: 18px 18px 0 0; max-height: none; }
+
+.seg2 { display: inline-grid; grid-template-columns: repeat(2, 1fr); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; width: 80px; flex-shrink: 0; }
+.seg2 button { padding: 7px 0; font-size: 13.5px; color: var(--muted); text-align: center; border-right: 1px solid var(--line); }
+.seg2 button:last-child { border-right: none; }
+.seg2 button.active { background: var(--fg); color: #fff; }
+.seg2 button.active.out { background: #f2f2f2; color: #8a8a8a; }
+.auto-tag { font-size: 11px; color: var(--muted); font-weight: 400; margin-left: 6px; letter-spacing: 0; }

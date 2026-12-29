@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { db } = require('./db');
+const { CATALOG, matchFood } = require('./catalog');
 
 const rootDir = path.join(__dirname, '..');
 const envPath = path.join(rootDir, '.env');
@@ -101,10 +102,10 @@ function cleanSteps(s) {
 function normalizeCategory(c) {
   const v = String(c || '').toLowerCase();
   if (VALID_CATEGORIES.has(v)) return v;
-  if (/肉|meat|beef|pork|chicken/.test(v)) return 'meat';
+  if (/肉|meat|beef|pork|chicken|牛|羊|鸡|鸭|鹅|鱼|虾|蟹|排骨|肠/.test(v)) return 'meat';
   if (/菜|veg/.test(v)) return 'veg';
-  if (/奶|蛋|dairy|egg|milk/.test(v)) return 'dairy';
-  if (/果|fruit/.test(v)) return 'fruit';
+  if (/奶|蛋|dairy|egg|milk|黄油|芝士|乳酪/.test(v)) return 'dairy';
+  if (/果|fruit|苹果|香蕉|橙|梨|桃|莓|葡萄/.test(v)) return 'fruit';
   return 'other';
 }
 function normalizeLocation(l) {
@@ -115,22 +116,27 @@ function normalizeLocation(l) {
   return 'chilled';
 }
 function normalizeItem(raw, today = todayStr()) {
-  const location = normalizeLocation(raw.location);
-  const shelf = raw.shelf_days !== undefined && raw.shelf_days !== '' ? Number(raw.shelf_days) : null;
+  let nameEn = cleanText(raw.name_en || '', 80);
+  let nameZh = cleanText(raw.name_zh || '', 40);
+  const nm = cleanText(raw.name || raw.title || '', 80);
+  if (!nameEn && !nameZh && nm) {
+    if (/[\u4e00-\u9fa5]/.test(nm)) nameZh = nm; else nameEn = nm;
+  }
+  const hit = matchFood(nameZh || nameEn || nm);
+  if (hit) {
+    if (!nameEn) nameEn = hit.name_en;
+    if (!nameZh) nameZh = hit.name_zh;
+  }
+  if (!nameEn) nameEn = nameZh;
+  const location = (raw.location !== undefined && raw.location !== '') ? normalizeLocation(raw.location) : (hit ? hit.location : 'chilled');
+  const shelf = raw.shelf_days !== undefined && raw.shelf_days !== '' ? Number(raw.shelf_days) : (hit ? hit.shelf_days : null);
   const placed = /^\d{4}-\d{2}-\d{2}$/.test(raw.placed_at || '') ? raw.placed_at : today;
   let expires = /^\d{4}-\d{2}-\d{2}$/.test(raw.expires_at || '') ? raw.expires_at : null;
   if (!expires) expires = addDays(placed, shelf !== null && Number.isFinite(shelf) ? shelf : DEFAULT_SHELF[location]);
   const qty = Number(raw.quantity);
-  return {
-    name_en: cleanText(raw.name_en || raw.name || raw.title || '', 80) || cleanText(raw.name_zh, 40),
-    name_zh: cleanText(raw.name_zh || '', 40),
-    category: normalizeCategory(raw.category),
-    location,
-    quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
-    unit: cleanText(raw.unit || '', 16),
-    placed_at: placed,
-    expires_at: expires
-  };
+  const category = raw.category ? normalizeCategory(raw.category) : (hit ? hit.category : normalizeCategory(nameEn + ' ' + nameZh));
+  const unit = cleanText(raw.unit || '', 16) || (hit ? hit.unit : '');
+  return { name_en: nameEn, name_zh: nameZh, category, location, quantity: Number.isFinite(qty) && qty > 0 ? qty : 1, unit, placed_at: placed, expires_at: expires };
 }
 function normalizeIngredients(input) {
   let arr = input;
@@ -286,9 +292,9 @@ function toItemArray(parsed) {
 const IMPORT_PROMPT = [
   'Recognize the food ingredients from my photo',
   'Output ONLY a strict JSON array with no markdown and no extra words',
-  'Each element must have these exact fields:',
-  'name_en (English name), name_zh (Chinese name), category (one of meat, veg, dairy, fruit, other), location (one of chilled, frozen, ambient: chilled=refrigerated, frozen=freezer, ambient=room temperature), quantity (number), unit (like g, kg, ml, pcs, bag), shelf_days (integer days until expiry from today)',
-  'Example: [{"name_en":"Chicken Breast","name_zh":"鸡胸肉","category":"meat","location":"chilled","quantity":500,"unit":"g","shelf_days":3}]'
+  'Each item has ONLY these fields:',
+  'name (food name in Chinese or English, e.g. "猪肉" or "Chicken Breast"), quantity (number), unit (like g, kg, ml, L, pcs, bag), location (one of chilled, frozen, ambient: chilled=refrigerated, frozen=freezer, ambient=room temperature), shelf_days (integer days until expiry from today, estimate from food type if unsure)',
+  'Example: [{"name":"鸡腿肉","quantity":500,"unit":"g","location":"chilled","shelf_days":4},{"name":"Butter","quantity":200,"unit":"g","location":"chilled","shelf_days":45}]'
 ].join('\n');
 
 const insertItemStmt = db.prepare('INSERT INTO items (name_en, name_zh, category, location, quantity, unit, placed_at, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
@@ -395,6 +401,7 @@ async function handleApi(req, res, url) {
   }
   if (pathname === '/api/me' && method === 'GET') return send(200, { ok: true });
   if (pathname === '/api/prompt' && method === 'GET') return send(200, { prompt: IMPORT_PROMPT });
+  if (pathname === '/api/catalog' && method === 'GET') return send(200, { catalog: CATALOG });
   if (pathname === '/api/bootstrap' && method === 'GET') return send(200, getAllData());
   if (pathname === '/api/items' && method === 'POST') {
     const body = await readBody();
@@ -523,7 +530,7 @@ async function handleApi(req, res, url) {
     if (!arr) {
       try {
         const aiJson = await callDeepSeek([
-          { role: 'system', content: 'Convert the user text of food ingredients into a strict JSON object {"items":[...]} where each item has name_en, name_zh, category (meat, veg, dairy, fruit, other), location (chilled, frozen, ambient), quantity (number), unit, shelf_days (integer days). Output JSON only.' },
+          { role: 'system', content: 'Convert the user text of food ingredients into a strict JSON object {"items":[...]} where each item has name (Chinese or English food name), quantity (number), unit, location (chilled, frozen, ambient), shelf_days (integer days). Output JSON only.' },
           { role: 'user', content: text.slice(0, 12000) }
         ]);
         arr = toItemArray(aiJson);

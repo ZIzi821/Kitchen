@@ -1,51 +1,13 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const TEMPLATES = [
-  ['Chicken Breast', '鸡胸肉', 'meat', 'chilled', 4, 500, 'g'],
-  ['Chicken Thigh', '鸡腿肉', 'meat', 'chilled', 4, 500, 'g'],
-  ['Beef', '牛肉', 'meat', 'chilled', 4, 500, 'g'],
-  ['Pork Belly', '五花肉', 'meat', 'chilled', 4, 500, 'g'],
-  ['Pork Mince', '猪肉末', 'meat', 'chilled', 3, 400, 'g'],
-  ['Bacon', '培根', 'meat', 'chilled', 7, 200, 'g'],
-  ['Shrimp', '虾仁', 'meat', 'frozen', 30, 400, 'g'],
-  ['Salmon', '三文鱼', 'meat', 'chilled', 3, 300, 'g'],
-  ['Fish Fillet', '鱼片', 'meat', 'frozen', 30, 400, 'g'],
-  ['Egg', '鸡蛋', 'dairy', 'chilled', 21, 10, 'pcs'],
-  ['Milk', '牛奶', 'dairy', 'chilled', 7, 1, 'L'],
-  ['Yogurt', '酸奶', 'dairy', 'chilled', 10, 4, 'cups'],
-  ['Cheese', '芝士', 'dairy', 'chilled', 14, 200, 'g'],
-  ['Butter', '黄油', 'dairy', 'chilled', 30, 200, 'g'],
-  ['Tofu', '豆腐', 'veg', 'chilled', 5, 1, 'box'],
-  ['Tomato', '番茄', 'veg', 'ambient', 5, 4, 'pcs'],
-  ['Potato', '土豆', 'veg', 'ambient', 14, 500, 'g'],
-  ['Onion', '洋葱', 'veg', 'ambient', 20, 3, 'pcs'],
-  ['Carrot', '胡萝卜', 'veg', 'chilled', 14, 3, 'pcs'],
-  ['Broccoli', '西兰花', 'veg', 'chilled', 5, 1, 'pcs'],
-  ['Spinach', '菠菜', 'veg', 'chilled', 3, 300, 'g'],
-  ['Cabbage', '卷心菜', 'veg', 'chilled', 10, 1, 'pcs'],
-  ['Bok Choy', '小白菜', 'veg', 'chilled', 4, 300, 'g'],
-  ['Cucumber', '黄瓜', 'veg', 'chilled', 7, 2, 'pcs'],
-  ['Bell Pepper', '彩椒', 'veg', 'chilled', 7, 3, 'pcs'],
-  ['Mushroom', '蘑菇', 'veg', 'chilled', 5, 200, 'g'],
-  ['Garlic', '大蒜', 'veg', 'ambient', 30, 2, 'pcs'],
-  ['Ginger', '生姜', 'veg', 'ambient', 21, 100, 'g'],
-  ['Corn', '玉米', 'veg', 'ambient', 5, 2, 'pcs'],
-  ['Apple', '苹果', 'fruit', 'ambient', 14, 4, 'pcs'],
-  ['Banana', '香蕉', 'fruit', 'ambient', 5, 4, 'pcs'],
-  ['Orange', '橙子', 'fruit', 'ambient', 12, 4, 'pcs'],
-  ['Lemon', '柠檬', 'fruit', 'chilled', 14, 2, 'pcs'],
-  ['Blueberry', '蓝莓', 'fruit', 'chilled', 5, 1, 'box'],
-  ['Avocado', '牛油果', 'fruit', 'ambient', 4, 2, 'pcs'],
-  ['Rice', '大米', 'other', 'ambient', 90, 1, 'bag']
-];
 const LOC_LABEL = { chilled: '冷藏', frozen: '冷冻', ambient: '常温' };
 const DEFAULT_SHELF = { chilled: 4, frozen: 30, ambient: 14 };
 const TAB_LABEL = { fridge: 'Fridge', spices: 'Spices', recipes: 'Recipes' };
-const FALLBACK_PROMPT = 'Recognize the food ingredients from my photo. Output ONLY a strict JSON array with no markdown. Each item: name_en, name_zh, category (meat, veg, dairy, fruit, other), location (chilled, frozen, ambient), quantity, unit, shelf_days (integer days until expiry)';
+const FALLBACK_PROMPT = 'Recognize the food ingredients from my photo. Output ONLY a strict JSON array with no markdown and no extra words. Each item has ONLY: name (Chinese or English food name), quantity (number), unit (like g, kg, ml, L, pcs, bag), location (one of chilled, frozen, ambient), shelf_days (integer days until expiry from today, estimate if unsure). Example: [{"name":"猪肉","quantity":500,"unit":"g","location":"chilled","shelf_days":4}]';
 
-const defaultManual = () => ({ name: '', zh: '', loc: 'chilled', days: 4, qty: '1', unit: '', cat: 'other', tpl: '' });
-const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manualLoc: 'chilled', manualDays: 4, manual: defaultManual(), prompt: FALLBACK_PROMPT };
+const defaultManual = () => ({ name: '', loc: 'chilled', days: 4, qty: '1', unit: '', autoDays: false, autoUnit: false });
+const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manual: defaultManual(), catalog: [], prompt: FALLBACK_PROMPT };
 
 function toast(msg) {
   const el = $('#toast');
@@ -157,8 +119,9 @@ function renderSpices() {
       </div>
       <div class="spice-right">
         <button class="kind-icon" data-act="toggle-kind" data-id="${s.id}" aria-label="kind">${kindSvg(s.kind)}</button>
-        <div class="seg3">
-          ${['OK', 'Low', 'Out'].map(st => `<button data-s="${st}" class="${s.status === st ? 'active' : ''}" data-act="spice-status" data-id="${s.id}" data-status="${st}">${st}</button>`).join('')}
+        <div class="seg2">
+          <button class="${s.status !== 'Out' ? 'active' : ''}" data-act="spice-status" data-id="${s.id}" data-status="OK">有</button>
+          <button class="${s.status === 'Out' ? 'active out' : ''}" data-act="spice-status" data-id="${s.id}" data-status="Out">无</button>
         </div>
       </div>
     </div>`).join('')}</div>`;
@@ -230,8 +193,6 @@ function syncViewport() {
     document.body.classList.remove('kb-open');
     return;
   }
-  if (vv && vv.height < maxVVH * 0.85) kbShrinkSeen = true;
-  if (kbShrinkSeen && vv && vv.height >= maxVVH * 0.95 && (window.innerHeight >= maxVVH * 0.95 || window.innerHeight < maxVVH * 0.85)) { kbShrinkSeen = false; sheetTyping = false; typingEl = null; }
   const vhNow = vv ? vv.height : (window.innerHeight || maxVVH);
   if (sheetTyping) minVVH = Math.min(minVVH, vhNow);
   else minVVH = vhNow;
@@ -274,18 +235,48 @@ function syncViewport() {
   }
 }
 
+function normCatQ(s) {
+  return String(s || '').trim().toLowerCase().replace(/[\s\-_·,，。.()（）]/g, '');
+}
+function matchFoodLocal(query) {
+  const q = normCatQ(query);
+  if (!q || !S.catalog || !S.catalog.length) return null;
+  let best = null, bestScore = 0;
+  for (const it of S.catalog) {
+    const terms = [it.zh, String(it.en || '').toLowerCase(), ...(it.aliases || [])];
+    let itemScore = 0;
+    for (const tRaw of terms) {
+      const t = normCatQ(tRaw);
+      if (!t) continue;
+      if (t === q) itemScore = Math.max(itemScore, 10000 + t.length * 20);
+      else if (t.length >= 2 && q.length >= 2 && (q.includes(t) || t.includes(q))) {
+        itemScore = Math.max(itemScore, Math.min(t.length, q.length) * 30 - Math.abs(t.length - q.length) * 3 + (q.includes(t) ? 5 : 0));
+      }
+    }
+    if (itemScore > bestScore) { bestScore = itemScore; best = it; }
+  }
+  return best ? { name_en: best.en, name_zh: best.zh, category: best.category, location: best.location, days: best.days, unit: best.unit } : null;
+}
+async function loadCatalog() {
+  if (S.catalog && S.catalog.length) return;
+  try { const r = await api('/api/catalog'); S.catalog = r.catalog || []; } catch {}
+}
+function updateAutoTag() {
+  const tag = document.querySelector('#f-auto-tag');
+  if (tag) tag.classList.toggle('hidden', !S.manual.autoDays);
+}
+
 function openAddItem(mode = 'manual') {
   S.sheet = { type: 'add-item', mode };
-  S.manualLoc = S.manual.loc;
-  S.manualDays = Number(S.manual.days) || DEFAULT_SHELF[S.manualLoc] || 4;
   renderAddItemSheet();
 }
 function saveManualForm() {
-  if (!$('#f-name')) return;
+  if (!document.querySelector('#f-name')) return;
   S.manual = {
-    name: $('#f-name').value, zh: $('#f-zh').value, loc: S.manualLoc,
-    days: $('#f-days').value, qty: $('#f-qty').value, unit: $('#f-unit').value,
-    cat: $('#f-cat').value, tpl: ($('#f-tpl') && $('#f-tpl').value) || ''
+    name: document.querySelector('#f-name').value, loc: S.manual.loc,
+    days: document.querySelector('#f-days').value, qty: document.querySelector('#f-qty').value,
+    unit: document.querySelector('#f-unit').value,
+    autoDays: S.manual.autoDays, autoUnit: S.manual.autoUnit
   };
 }
 
@@ -298,27 +289,15 @@ function renderAddItemSheet() {
   let body = '';
   if (mode === 'manual') {
     body = `
-      <div class="field"><label>模板</label><select id="f-tpl" data-act="pick-tpl">
-        <option value="">选择常见食材</option>
-        ${TEMPLATES.map((t, i) => `<option value="${i}" ${String(S.manual.tpl) === String(i) ? 'selected' : ''}>${esc(t[0])} ${esc(t[1])}</option>`).join('')}
-      </select></div>
-      <div class="grid2">
-        <div class="field"><label>英文名</label><input id="f-name" value="${esc(S.manual.name)}"></div>
-        <div class="field"><label>中文名</label><input id="f-zh" value="${esc(S.manual.zh)}"></div>
-      </div>
+      <div class="field"><label>名字</label><input id="f-name" autocomplete="off" value="${esc(S.manual.name)}"></div>
       <div class="field"><label>位置</label><div class="choice-row" id="f-locs">
-        ${Object.entries(LOC_LABEL).map(([k, v]) => `<button class="choice ${S.manualLoc === k ? 'active' : ''}" data-act="manual-loc" data-loc="${k}">${v}</button>`).join('')}
+        ${Object.entries(LOC_LABEL).map(([k, v]) => `<button class="choice ${S.manual.loc === k ? 'active' : ''}" data-act="manual-loc" data-loc="${k}">${v}</button>`).join('')}
       </div></div>
       <div class="grid2">
         <div class="field"><label>数量</label><input id="f-qty" type="number" step="any" value="${esc(S.manual.qty)}"></div>
-        <div class="field"><label>单位</label><input id="f-unit" placeholder="g / pcs / bag" value="${esc(S.manual.unit)}"></div>
+        <div class="field"><label>单位</label><input id="f-unit" autocomplete="off" value="${esc(S.manual.unit)}"></div>
       </div>
-      <div class="grid2">
-        <div class="field"><label>保质天数</label><input id="f-days" type="number" value="${esc(S.manual.days)}"></div>
-        <div class="field"><label>分类</label><select id="f-cat">
-          ${[['meat','Meat'],['veg','Veg'],['dairy','Dairy'],['fruit','Fruit'],['other','Other']].map(([v,l]) => `<option value="${v}" ${S.manual.cat === v ? 'selected' : ''}>${l}</option>`).join('')}
-        </select></div>
-      </div>
+      <div class="field"><label>保质天数<span class="auto-tag ${S.manual.autoDays ? '' : 'hidden'}" id="f-auto-tag">自动</span></label><input id="f-days" type="number" value="${esc(S.manual.days)}"></div>
       <div class="btn-row"><button class="primary-btn" data-act="submit-item">确认</button></div>`;
   } else {
     const prev = S.importPreview;
@@ -330,7 +309,7 @@ function renderAddItemSheet() {
         ${prev ? (prev.length ? prev.map((it, i) => `
           <div class="preview-item">
             <input type="checkbox" checked data-pv-check="${i}">
-            <div class="preview-name"><div>${esc(it.name_en)}</div>${it.name_zh ? `<div class="row-sub">${esc(it.name_zh)}</div>` : ''}</div>
+            <div class="preview-name"><div>${esc(it.name_zh || it.name_en)}</div>${it.name_zh && it.name_zh !== it.name_en ? `<div class="row-sub">${esc(it.name_en)}</div>` : ''}</div>
             <input class="preview-days" type="number" value="${it.shelf_days}" data-pv-days="${i}">
           </div>`).join('') + `<div class="btn-row"><button class="primary-btn" data-act="confirm-import">确认</button></div>` : '<div class="empty">未识别</div>') : ''}
       </div>`;
@@ -343,10 +322,7 @@ function openEditItem(id) {
   if (!it) return;
   S.sheet = { type: 'edit-item', id, loc: it.location };
   const html = `
-    <div class="grid2">
-      <div class="field"><label>Name</label><input id="e-name" value="${esc(it.name_en)}"></div>
-      <div class="field"><label>中文名</label><input id="e-zh" value="${esc(it.name_zh)}"></div>
-    </div>
+    <div class="field"><label>名字</label><input id="e-name" value="${esc(it.name_zh || it.name_en)}"></div>
     <div class="field"><label>位置</label><div class="choice-row">
       ${Object.entries(LOC_LABEL).map(([k, v]) => `<button class="choice ${it.location === k ? 'active' : ''}" data-act="edit-loc" data-loc="${k}">${v}</button>`).join('')}
     </div></div>
@@ -441,7 +417,7 @@ async function doLogin() {
     await api('/api/login', 'POST', { password: pwd });
     S.user = true;
     render();
-    await loadData();
+    await Promise.all([loadData(), loadCatalog()]);
   } catch (e) {
     const el = $('#login-err');
     if (el) el.textContent = e.message;
@@ -479,26 +455,29 @@ async function handleAct(act, el, e) {
   }
   if (act === 'manual-loc') {
     saveManualForm();
-    S.manualLoc = el.dataset.loc;
-    S.manualDays = DEFAULT_SHELF[S.manualLoc] || 4;
-    S.manual.loc = S.manualLoc;
-    S.manual.days = S.manualDays;
-    el.parentElement.querySelectorAll('.choice').forEach(b => b.classList.toggle('active', b.dataset.loc === S.manualLoc));
-    if ($('#f-days')) $('#f-days').value = S.manualDays;
+    S.manual.loc = el.dataset.loc;
+    S.manual.days = DEFAULT_SHELF[S.manual.loc] || 4;
+    S.manual.autoDays = true;
+    el.parentElement.querySelectorAll('.choice').forEach(b => b.classList.toggle('active', b.dataset.loc === S.manual.loc));
+    if (document.querySelector('#f-days')) document.querySelector('#f-days').value = S.manual.days;
+    updateAutoTag();
     return;
   }
   if (act === 'submit-item') {
-    const nameEn = $('#f-name').value.trim();
-    const nameZh = $('#f-zh').value.trim();
-    if (!nameEn && !nameZh) return toast('填名字');
-    const shelf = Number($('#f-days').value) || DEFAULT_SHELF[S.manualLoc];
+    const rawName = document.querySelector('#f-name').value.trim();
+    if (!rawName) return toast('填名字');
+    const hit = matchFoodLocal(rawName);
+    const hasCn = /[\u4e00-\u9fa5]/.test(rawName);
+    const nameEn = hit ? hit.name_en : rawName;
+    const nameZh = hit ? (hasCn ? rawName : hit.name_zh) : (hasCn ? rawName : '');
+    const shelf = Number(document.querySelector('#f-days').value) || DEFAULT_SHELF[S.manual.loc] || 4;
     const r = await api('/api/items', 'POST', {
-      name_en: nameEn || nameZh, name_zh: nameZh, location: S.manualLoc, category: $('#f-cat').value,
-      quantity: Number($('#f-qty').value) || 1, unit: $('#f-unit').value.trim(), shelf_days: shelf
+      name_en: nameEn, name_zh: nameZh, location: S.manual.loc,
+      quantity: Number(document.querySelector('#f-qty').value) || 1,
+      unit: document.querySelector('#f-unit').value.trim(), shelf_days: shelf
     });
     S.data = r.data;
     S.manual = defaultManual();
-    S.manualLoc = 'chilled';
     closeSheet();
     render();
     toast('已入库');
@@ -556,12 +535,21 @@ async function handleAct(act, el, e) {
   }
   if (act === 'save-item') {
     const id = Number(el.dataset.id);
-    if (!$('#e-name').value.trim() && !$('#e-zh').value.trim()) return toast('填名字');
-    const days = Number($('#e-days').value) || 0;
+    const rawName = document.querySelector('#e-name').value.trim();
+    if (!rawName) return toast('填名字');
+    const old = (S.data.items || []).find(x => x.id === id) || {};
+    let nameEn = old.name_en, nameZh = old.name_zh;
+    if (rawName !== (old.name_zh || old.name_en)) {
+      const hit = matchFoodLocal(rawName);
+      const hasCn = /[\u4e00-\u9fa5]/.test(rawName);
+      nameEn = hit ? hit.name_en : rawName;
+      nameZh = hit ? (hasCn ? rawName : hit.name_zh) : (hasCn ? rawName : '');
+    }
+    const days = Number(document.querySelector('#e-days').value) || 0;
     const exp = new Date(Date.parse(S.data.today) + days * 86400000).toISOString().slice(0, 10);
     const r = await api('/api/items/' + id, 'PATCH', {
-      name_en: $('#e-name').value.trim(), name_zh: $('#e-zh').value.trim(), location: S.sheet.loc,
-      quantity: Number($('#e-qty').value), unit: $('#e-unit').value.trim(), expires_at: exp
+      name_en: nameEn, name_zh: nameZh, location: S.sheet.loc,
+      quantity: Number(document.querySelector('#e-qty').value), unit: document.querySelector('#e-unit').value.trim(), expires_at: exp
     });
     S.data = r.data;
     closeSheet();
@@ -729,23 +717,44 @@ document.addEventListener('click', e => {
 
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'f-tpl' && t.value !== '') {
-    const tpl = TEMPLATES[Number(t.value)];
-    if (!tpl) return;
-    S.manualLoc = tpl[3];
-    S.manualDays = tpl[4];
-    $('#f-name').value = tpl[0];
-    $('#f-zh').value = tpl[1];
-    $('#f-qty').value = tpl[5];
-    $('#f-unit').value = tpl[6];
-    $('#f-days').value = tpl[4];
-    $('#f-cat').value = tpl[2];
-    document.querySelectorAll('#f-locs .choice').forEach(b => b.classList.toggle('active', b.dataset.loc === tpl[3]));
-    saveManualForm();
-  }
   if (t.dataset.spiceCheck) {
     const id = Number(t.dataset.spiceCheck);
     api('/api/spices/' + id, 'PATCH', { enabled: t.checked }).then(r => { S.data = r.data; render(); }).catch(err => toast(err.message));
+  }
+});
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (!t || !t.id || !S.sheet) return;
+  if (t.id === 'f-name') {
+    S.manual.name = t.value;
+    const hit = matchFoodLocal(t.value.trim());
+    if (hit) {
+      S.manual.loc = hit.location;
+      document.querySelectorAll('#f-locs .choice').forEach(b => b.classList.toggle('active', b.dataset.loc === hit.location));
+      const daysEl = document.querySelector('#f-days');
+      if (daysEl) daysEl.value = hit.days;
+      S.manual.days = hit.days;
+      S.manual.autoDays = true;
+      const unitEl = document.querySelector('#f-unit');
+      if (unitEl && (!unitEl.value.trim() || S.manual.autoUnit)) {
+        unitEl.value = hit.unit || '';
+        S.manual.unit = unitEl.value;
+        S.manual.autoUnit = true;
+      }
+    } else {
+      S.manual.autoDays = false;
+    }
+    updateAutoTag();
+  } else if (t.id === 'f-days') {
+    S.manual.autoDays = false;
+    S.manual.days = t.value;
+    updateAutoTag();
+  } else if (t.id === 'f-unit') {
+    S.manual.unit = t.value;
+    S.manual.autoUnit = false;
+  } else if (t.id === 'f-qty') {
+    S.manual.qty = t.value;
   }
 });
 
@@ -811,7 +820,7 @@ async function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   try { await api('/api/me'); S.user = true; } catch { S.user = false; }
   render();
-  if (S.user) await loadData();
+  if (S.user) await Promise.all([loadData(), loadCatalog()]);
   setInterval(() => { if (S.user && document.visibilityState === 'visible') loadData(true); }, 60000);
 }
 init();

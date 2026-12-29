@@ -25,14 +25,15 @@
 课表由用户的 Monash Study App 生态负责，本项目绝不做课表。只做三大模块：
 
 ### 模块 A：冰箱食材
-- 字段：英文名称（主）+ 中文名（小灰字附注）、分类（肉/菜/蛋奶/水果/其他）、存放位置（冷藏/冷冻/常温，影响默认保质期）、数量与单位（如 500 g、2 个、1 袋）、放入日期、到期日期/剩余天数
-- 内置常见食材模板：选常用英文名自动带默认位置与保质期天数，可改
+- 手动入库极简五要素（界面无模板、无分类、无双名字框）：名字（单框 `f-name`，中英文皆可）+ 位置（冷藏/冷冻/常温）+ 数量 + 单位 + 保质天数；数据库 `category` 保留但由后端按内置清单或关键词自动推断
+- 内置食材清单 `server/catalog.js`（392 种日常食材，每条含 `en/zh/category/location/days/unit/aliases`，零重名，覆盖肉禽蛋奶、水产、叶菜根茎瓜茄豆菌菇葱姜蒜、水果、米面粮油面点、豆制品、干货坚果、酱料酱菜罐头、冷冻半成品冰品）：`GET /api/catalog` 返回全表供前端输入时实时检索，`matchFood`/`matchFoodLocal` 按精确匹配优先、最长词包含匹配打分
+- 自动天数：名字命中清单后自动带出默认位置、保质天数与单位（单位仅在未填或非手动改过时覆盖），`保质天数` 标签旁显示小灰字 `自动`（`.auto-tag`）；用户手动改天数立即隐藏 `自动`（`autoDays=false`）；手动点位置按钮带出该位置默认天数并显示 `自动`；提交时若命中清单，`name_en` 存清单标准英文名便于菜谱匹配，`name_zh` 存用户输入原名（英文输入则存清单中文名）
 - 排序：剩余天数从少到多，临期（3 天内）暖色标记、到期/过期置顶提示
 - 操作：`+` 录入（手动或粘贴导入）、`吃掉`/划掉、修改数量
 
 ### 模块 B：家里调料
 - 预设中式常见调料（英文名为主），用户勾选启用
-- 状态三档极简切换：`OK`（充足）/ `Low`（快没了）/ `Out`（没了），不按克数精细管理
+- 状态 UI 改为两档极简切换 `有 / 无`（`.seg2` 80px 宽）：`有` 存 `OK`、`无` 存 `Out`，旧数据 `Low` 显示为 `有`；菜谱匹配仍按 `status !== 'Out'` 判定有货（`OK`/`Low` 均算有），不按克数管理
 - 形态字段 `kind`：`bottle`（瓶装液体）/ `shaker`（撒罐粉料），行内细线轮廓图标区分，点图标切换；中文紧跟英文名后，整体字号偏大
 - 删除与纠错：食材编辑弹层有 `删除`（与 `吃掉` 并列）；点 Spices 行内名称弹编辑层（可改英文名/中文名/形态 + `删除`），`+` 管理列表每行也有 `删除`；菜谱卡片操作区直接显示 `删除`，详情/编辑弹层也有 `删除`；所有 `删除` 均为原地二次确认（首次点变为 `确认删除` 3 秒有效）；后端 `PATCH /api/spices/:id` 支持改名（同步替换菜谱里的调料引用，重名返回 400）与 `DELETE /api/spices/:id`（删除并同步清掉菜谱中该调料引用）
 - 用于菜谱匹配时判断调料齐不齐
@@ -47,7 +48,7 @@
 - 小红书边界：小红书无公开接口且反爬强，不做服务器爬虫；卡片上提供「去小红书搜」链接/深链（手机点击拉起小红书 App 或网页搜索对应关键词），用户看中后可把菜谱文字/链接存回自定义菜谱
 
 ## 4. 录入与 AI 流程
-- 拍照识别主流程（用户无视觉 API Key）：朋友用 GPT 拍照识别英文包装/冰箱食材 → 页面提供「复制指令」按钮复制预设 prompt（要求输出严格 JSON 数组，字段含 name_en, name_zh, category, location, quantity, unit, shelf_days）→ 用户把 GPT 返回的 JSON 粘回 App「粘贴导入」→ 解析成极简确认列表（名字、天数、勾选框）→ 点「确认」批量入库
+- 拍照识别主流程（用户无视觉 API Key）：朋友用 GPT 拍照识别英文包装/冰箱食材 → 页面提供「复制指令」按钮复制预设 prompt（要求只输出严格 JSON 数组，字段仅 `name`（中英文食材名）、`quantity`、`unit`、`location`（chilled/frozen/ambient）、`shelf_days`，不含 `category`）→ 用户把 GPT 返回的 JSON 粘回 App「粘贴导入」→ 后端 `normalizeItem` 按 392 项清单补全 `name_en/name_zh/location/shelf_days/unit/category`（未给 location/days 时用清单默认，未命中清单退回位置默认天数）→ 解析成极简确认列表（中文名优先显示、天数、勾选框）→ 点「确认」批量入库
 - 兼容兜底：用户粘贴非标准文本时，若 `.env` 配置了 `DEEPSEEK_API_KEY`，可调用 DeepSeek 文本 API 辅助解析成标准 JSON
 - DeepSeek API Key 限制：官方文字接口不能看图，图片识别不调用 DeepSeek；Key 由用户之后自行填入服务器 `/srv/kitchen/.env` 的 `DEEPSEEK_API_KEY=`，绝不写进代码或 Git
 - 预留接口（供后续小爱音箱联动，本期只预留后端 API 路径并在 SPEC 记录）：
@@ -87,6 +88,12 @@
 - 调料 UI 迭代：中文移到英文名后小灰字内联、全局字号上调约 1-2px、新增 `kind`（bottle/shaker）细线 SVG 图标可点击切换并持久化（390px 实测零溢出零重叠）；临时截图脚本与浏览器已清理
 - 截图额外验证：服务器已装 Noto Sans CJK SC 字体供无头浏览器中文渲染；无头点击登录、模板粘贴解析入库、切标签、`生成` 无 Key 提示均通过，渲染文本零 `。` 零 JS 报错
 - 已实测通过：未登录 401、密码登录 HttpOnly 30 天 Cookie、JSON 围栏解析、批量入库、临期/过期排序、数量修改、吃掉删除、三组匹配（现在能做/只差一点点/优先清库存）、`Out` 调料不计入齐套、菜谱步骤去句号、无 Key 友好报错、语音接口 Bearer 鉴权与播报文案
+- 2026-12-29 入库综合精简与清单上线（已 push）：
+  - 修复 `kbShrinkSeen is not defined`：此前删声明时残留两行 `kbShrinkSeen` 读写（非严格模式写未声明变量挂全局、未赋值即读抛 ReferenceError），已彻底删除并 grep 确认零引用
+  - 后端新增 `server/catalog.js`（392 项食材 + `matchFood`）与 `GET /api/catalog`；`IMPORT_PROMPT`、无 Key 提示文本、`/api/import/parse` 的 DeepSeek 兜底 system prompt、`app.js` 的 `FALLBACK_PROMPT` 全部改为新五字段 `name/quantity/unit/location/shelf_days`
+  - 前端移除 `TEMPLATES` 下拉与分类下拉，手动入库只剩 名字/位置/数量/单位/保质天数；编辑食材弹层也合并为单个 `名字` 输入框（原名未改则保留原 `name_en/name_zh`）
+  - 调料改两档 `有/无`；测试中顺手修正了 `normalizeItem` 误用 `hit.days`（`matchFood` 返回键为 `shelf_days`）导致清单默认天数未生效的问题
+  - 验证：jsdom 开启 `virtualConsole` `jsdomError` + `uncaughtException`/`unhandledRejection` 严格拦截（此前默认 virtualConsole 吞掉事件回调异常导致漏报），实测自动天数与 `自动` 标签、手动改天数隐藏标签、纯中文/清单提交入库与二次删除、两档 `有/无` PATCH 与恢复、桌面鼠标零跳动、零 `。` 零错误；API 实测清单补全天数（全脂牛奶 7d、后腿肉 4d）与新 prompt 无 category；测试后用户自录的 2 条食材与原有调料状态完整保留，临时 jsdom 与脚本已清理
 - 2026-12-29 内测 bug 修复（已 push）：
   - 位置点击清空名称：根因是 `manual-loc` 重绘整个 sheet 而输入只存在 DOM；改为 `saveManualForm()` 存 `S.manual` 草稿 + 位置按钮原地切 `.active` class 不重绘（顺带自动带出该位置默认天数），`手动/粘贴导入` 标签来回切换草稿也保留，提交成功或从主页点 `+` 才重置草稿
   - 键盘遮挡输入框（最终方案，SW v6）：根因之二为用户实测 Android 浏览器/输入法弹键盘时既不缩小 `visualViewport` 也不改 `innerHeight`，靠键盘高度事件永远无法触发；现改为「输入框 focusin 即标记 `sheetTyping`」驱动：给弹层加 `kb-open` 把 sheet 改为 `position: fixed` 并钉到屏幕上半部（若 vv/innerHeight 有缩小取实测值，否则按 `maxVVH * 0.56` 估算可见高度），只用内层 `.sheet-body.scrollTop` 把焦点输入框滚到可见区安全位置（禁用 `scrollIntoView` 防止 Safari 乱滚整页），focusin 后 30/150/350/650ms 多次校正，切输入框不退出，blur 离开输入框 260ms 后恢复底部弹层并清除 inline top/height 与 `--vv-h`；所有 `input/select/textarea` 强制 16px（防 iOS 自动放大）；viewport 保留 `interactive-widget=resizes-content`
