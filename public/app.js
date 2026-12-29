@@ -133,7 +133,7 @@ function renderFridge() {
       <div class="row" data-act="edit-item" data-id="${i.id}">
         <div class="row-main">
           <div class="row-name">${esc(i.name_en)}</div>
-          <div class="row-sub">${[i.name_zh, LOC_LABEL[i.location] || ''].filter(Boolean).map(esc).join(' · ')}</div>
+          <div class="row-sub">${[i.name_zh && i.name_zh !== i.name_en ? i.name_zh : '', LOC_LABEL[i.location] || ''].filter(Boolean).map(esc).join(' · ')}</div>
         </div>
         <div class="row-right">
           <div class="days ${i.days_left <= 3 ? 'warm' : ''}">${i.days_left}d</div>
@@ -208,19 +208,62 @@ function openSheet(title, html, rightHtml = '') {
   syncViewport();
 }
 function closeSheet() {
+  sheetTyping = false;
+  typingEl = null;
   S.sheet = null;
   S.importPreview = null;
   $('#sheet-root').innerHTML = '';
   document.body.classList.remove('sheet-open');
+  setTimeout(syncViewport, 150);
 }
+let maxVVH = window.innerHeight || 800;
+let sheetTyping = false;
+let typingEl = null;
 function syncViewport() {
+  const backdrop = document.querySelector('.backdrop');
+  const sheet = document.querySelector('.sheet');
   const vv = window.visualViewport;
-  if (vv) {
-    document.documentElement.style.setProperty('--vv-h', vv.height + 'px');
-    document.documentElement.style.setProperty('--vv-top', vv.offsetTop + 'px');
-    document.body.classList.toggle('kb-open', window.innerHeight - vv.height > 120);
-  } else {
+  if (!backdrop || !sheet) {
     document.body.classList.remove('kb-open');
+    return;
+  }
+  const active = document.activeElement;
+  if (active && active.matches && active.matches('input, textarea, select') && active.type !== 'checkbox' && active.type !== 'button' && backdrop.contains(active)) {
+    sheetTyping = true;
+    typingEl = active;
+  }
+  const kbOpen = sheetTyping && typingEl && document.contains(typingEl);
+  document.body.classList.toggle('kb-open', kbOpen);
+  if (!kbOpen) {
+    document.documentElement.style.removeProperty('--vv-h');
+    sheet.style.top = '';
+    sheet.style.height = '';
+    typingEl = null;
+    return;
+  }
+  if (vv) maxVVH = Math.max(maxVVH, vv.height, window.innerHeight || 0);
+  maxVVH = Math.max(maxVVH, window.innerHeight || 0);
+  let visH;
+  if (vv && vv.height < maxVVH * 0.92) visH = vv.height;
+  else if (window.innerHeight && window.innerHeight < maxVVH * 0.92) visH = window.innerHeight;
+  else visH = Math.round(maxVVH * 0.56);
+  visH = Math.max(200, Math.min(visH, maxVVH));
+  if (vv) document.documentElement.style.setProperty('--vv-h', visH + 'px');
+  const visTop = document.documentElement.getBoundingClientRect().top + (vv ? vv.offsetTop : 0);
+  sheet.style.top = '0px';
+  sheet.style.height = Math.max(180, visH - 8) + 'px';
+  const delta = (visTop + 4) - sheet.getBoundingClientRect().top;
+  sheet.style.top = delta + 'px';
+  const body = sheet.querySelector('.sheet-body');
+  if (body && typingEl && body.contains(typingEl)) {
+    const bodyRect = body.getBoundingClientRect();
+    const ir = typingEl.getBoundingClientRect();
+    const safeTop = bodyRect.top + 40;
+    const safeBot = Math.min(bodyRect.bottom, visTop + visH - 8) - 52;
+    if (ir.top < safeTop || ir.bottom > safeBot) {
+      body.scrollTop += ir.top - (bodyRect.top + body.clientHeight * 0.3);
+      body.scrollTop = Math.max(0, Math.min(body.scrollTop, body.scrollHeight - body.clientHeight));
+    }
   }
 }
 
@@ -254,7 +297,7 @@ function renderAddItemSheet() {
       </select></div>
       <div class="grid2">
         <div class="field"><label>Name</label><input id="f-name" placeholder="English" value="${esc(S.manual.name)}"></div>
-        <div class="field"><label>中文名</label><input id="f-zh" placeholder="可选" value="${esc(S.manual.zh)}"></div>
+        <div class="field"><label>中文名</label><input id="f-zh" placeholder="可单填" value="${esc(S.manual.zh)}"></div>
       </div>
       <div class="field"><label>位置</label><div class="choice-row" id="f-locs">
         ${Object.entries(LOC_LABEL).map(([k, v]) => `<button class="choice ${S.manualLoc === k ? 'active' : ''}" data-act="manual-loc" data-loc="${k}">${v}</button>`).join('')}
@@ -438,11 +481,12 @@ async function handleAct(act, el, e) {
     return;
   }
   if (act === 'submit-item') {
-    const name = $('#f-name').value.trim();
-    if (!name) return toast('填名字');
+    const nameEn = $('#f-name').value.trim();
+    const nameZh = $('#f-zh').value.trim();
+    if (!nameEn && !nameZh) return toast('填名字');
     const shelf = Number($('#f-days').value) || DEFAULT_SHELF[S.manualLoc];
     const r = await api('/api/items', 'POST', {
-      name_en: name, name_zh: $('#f-zh').value.trim(), location: S.manualLoc, category: $('#f-cat').value,
+      name_en: nameEn || nameZh, name_zh: nameZh, location: S.manualLoc, category: $('#f-cat').value,
       quantity: Number($('#f-qty').value) || 1, unit: $('#f-unit').value.trim(), shelf_days: shelf
     });
     S.data = r.data;
@@ -505,6 +549,7 @@ async function handleAct(act, el, e) {
   }
   if (act === 'save-item') {
     const id = Number(el.dataset.id);
+    if (!$('#e-name').value.trim() && !$('#e-zh').value.trim()) return toast('填名字');
     const days = Number($('#e-days').value) || 0;
     const exp = new Date(Date.parse(S.data.today) + days * 86400000).toISOString().slice(0, 10);
     const r = await api('/api/items/' + id, 'PATCH', {
@@ -701,11 +746,18 @@ document.addEventListener('focusin', e => {
   const t = e.target;
   if (!t.matches || !t.matches('input, textarea, select')) return;
   if (t.type === 'checkbox' || t.type === 'button') return;
+  const sheet = document.querySelector('.sheet');
+  if (sheet && sheet.contains(t)) { sheetTyping = true; typingEl = t; }
+  for (const ms of [30, 150, 350, 650]) setTimeout(syncViewport, ms);
+});
+document.addEventListener('focusout', () => {
   setTimeout(() => {
-    if (document.activeElement !== t) return;
+    const act = document.activeElement;
+    const sheet = document.querySelector('.sheet');
+    const stillTyping = !!(act && sheet && sheet.contains(act) && act.matches('input, textarea, select') && act.type !== 'checkbox' && act.type !== 'button');
+    if (!stillTyping) { sheetTyping = false; typingEl = null; }
     syncViewport();
-    t.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, 320);
+  }, 260);
 });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', syncViewport);

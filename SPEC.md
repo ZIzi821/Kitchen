@@ -89,7 +89,9 @@
 - 已实测通过：未登录 401、密码登录 HttpOnly 30 天 Cookie、JSON 围栏解析、批量入库、临期/过期排序、数量修改、吃掉删除、三组匹配（现在能做/只差一点点/优先清库存）、`Out` 调料不计入齐套、菜谱步骤去句号、无 Key 友好报错、语音接口 Bearer 鉴权与播报文案
 - 2026-12-29 内测 bug 修复（已 push）：
   - 位置点击清空名称：根因是 `manual-loc` 重绘整个 sheet 而输入只存在 DOM；改为 `saveManualForm()` 存 `S.manual` 草稿 + 位置按钮原地切 `.active` class 不重绘（顺带自动带出该位置默认天数），`手动/粘贴导入` 标签来回切换草稿也保留，提交成功或从主页点 `+` 才重置草稿
-  - 键盘遮挡输入框：`index.html` viewport 加 `interactive-widget=resizes-content`；`.sheet` 改 flex 列布局（头部固定、`.sheet-body` 内部滚动 `min-height:0`），用 `visualViewport` 实时设置 `--vv-h`/`--vv-top` 并切换 `body.kb-open`（弹层或键盘打开时隐藏底部 `.nav`，防止 iOS 固定底栏浮在键盘上盖住弹层）；`focusin` 后 320ms 执行 `scrollIntoView({block:'center'})`
+  - 键盘遮挡输入框（最终方案，SW v6）：根因之二为用户实测 Android 浏览器/输入法弹键盘时既不缩小 `visualViewport` 也不改 `innerHeight`，靠键盘高度事件永远无法触发；现改为「输入框 focusin 即标记 `sheetTyping`」驱动：给弹层加 `kb-open` 把 sheet 改为 `position: fixed` 并钉到屏幕上半部（若 vv/innerHeight 有缩小取实测值，否则按 `maxVVH * 0.56` 估算可见高度），只用内层 `.sheet-body.scrollTop` 把焦点输入框滚到可见区安全位置（禁用 `scrollIntoView` 防止 Safari 乱滚整页），focusin 后 30/150/350/650ms 多次校正，切输入框不退出，blur 离开输入框 260ms 后恢复底部弹层并清除 inline top/height 与 `--vv-h`；所有 `input/select/textarea` 强制 16px（防 iOS 自动放大）；viewport 保留 `interactive-widget=resizes-content`
+  - 食材支持纯中文名保存：`name_en` 可留空只填中文名（placeholder `可单填`），前端与后端 `normalizeItem`/`PATCH` 均回退用中文名作 `name_en`，列表 `row-sub` 对相同中英文去重不重复显示
+  - 键盘与中文入库验证：服务器 CDN 下载浏览器被限速至约 100KB/s，改用 npm 小包 `jsdom` 直接加载真实 `app.js` 对接真实后端（模拟完全不改变 `visualViewport`/`innerHeight` 的最坏键盘 + 内部滚动容器坐标模型），实测底部输入框滚至 `top:181 bottom:225`（估算键盘顶 `473` 上方）、切输入框保持 `kb-open`、blur 恢复底部弹层、纯中文 `纯中文测试菜` 入库无重复副标题、二次点击删除成功，用户自录 2 条食材未动；测试脚本与 jsdom 均已删除
   - 验证：390×844@2x 无头 Chromium 全过（位置切换保留输入、跨标签草稿保留、食材/调料/菜谱二次确认删除、调料改名同步菜谱引用、模拟键盘视口压到 380px 时 sheet 底边 380px 且焦点输入框在 234–280px 可见区内、底栏隐藏、零 `。`、零 JS 报错）；测试期间用户自录的 `Maki` 数据全程未动；临时 Playwright/浏览器/截图与本地临时截图目录均已删除（截图测试新装系统库 `cups-libs`、`pango`）
 
 ## 8. 服务器既有隔离规则（勿破坏）

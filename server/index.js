@@ -424,7 +424,7 @@ async function handleApi(req, res, url) {
       expires = addDays(base, Number(b.shelf_days));
     }
     db.prepare('UPDATE items SET name_en=?, name_zh=?, category=?, location=?, quantity=?, unit=?, placed_at=?, expires_at=?, updated_at=? WHERE id=?')
-      .run(cleanText(merged.name_en, 80) || old.name_en, cleanText(merged.name_zh, 40), normalizeCategory(merged.category), location,
+      .run(cleanText(merged.name_en, 80) || cleanText(merged.name_zh, 40) || old.name_en, cleanText(merged.name_zh, 40), normalizeCategory(merged.category), location,
         Number(merged.quantity) || 1, cleanText(merged.unit, 16), merged.placed_at, expires, Date.now(), id);
     return send(200, { ok: true, data: getAllData() });
   }
