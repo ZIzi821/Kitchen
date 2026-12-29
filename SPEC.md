@@ -74,7 +74,7 @@
 - [x] 后端 `server/`：内置 `node:sqlite` 建表 + HTTP 服务（零依赖），实现食材/调料/菜谱/推荐/导入 API 与密码登录 Cookie 校验
 - [x] 前端 `public/`：极简 PWA（底部 3 标签：Fridge / Spices / Recipes，加号弹层录入与粘贴导入）
 - [x] 创建低权限用户 `kitchen`，写 systemd `kitchen.service`（已 enable），监听 `127.0.0.1:18089` 启动并通过全部接口自测
-- [ ] 用无头浏览器在服务器 `/tmp` 截手机尺寸图检查极简风格和零句号，看完即删 `/tmp` 截图，向用户展示/汇报效果
+- [x] 用无头浏览器在服务器 `/tmp` 截手机尺寸图（390×844@2x：登录/Fridge/粘贴导入/Spices/Recipes）检查极简风格和零句号，全部通过；截图与临时脚本/浏览器缓存看完即删，测试数据已清空，库内当前 0 食材 0 菜谱
 - [ ] 内测通过后：配 HTTPS（lego IP 证书）+ 新端口上线（提醒用户去阿里云控制台放行端口），用户提供 `DEEPSEEK_API_KEY` 填入 `.env` 后联调菜谱生成
 - [ ] 后续用户买小爱音箱后做固定口令桥接联动（先简单触发播报与菜谱生成，不一开始做小爱开放平台审核技能）
 
@@ -82,6 +82,7 @@
 - Git：Deploy Key `/root/.ssh/kitchen_deploy_ed25519` 已加官方指纹 known_hosts，SSH 别名 `github.com-kitchen` 验证通过并已 push `origin/main`
 - 服务：`kitchen.service` active（`User=kitchen`，`Restart=on-failure`，开机自启已 enable），仅绑定 `127.0.0.1:18089`，未改防火墙、未动 Xray/Portal/dsh
 - `.env` 属主改为 `kitchen:kitchen`、权限仍 `600`，供低权限服务进程读取；`DEEPSEEK_API_KEY` 当前仍为空，生成/文本兜底已做无 Key 友好降级
+- 截图额外验证：服务器已装 Noto Sans CJK SC 字体供无头浏览器中文渲染；无头点击登录、模板粘贴解析入库、切标签、`生成` 无 Key 提示均通过，渲染文本零 `。` 零 JS 报错
 - 已实测通过：未登录 401、密码登录 HttpOnly 30 天 Cookie、JSON 围栏解析、批量入库、临期/过期排序、数量修改、吃掉删除、三组匹配（现在能做/只差一点点/优先清库存）、`Out` 调料不计入齐套、菜谱步骤去句号、无 Key 友好报错、语音接口 Bearer 鉴权与播报文案
 
 ## 8. 服务器既有隔离规则（勿破坏）
