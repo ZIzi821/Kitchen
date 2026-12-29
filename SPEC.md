@@ -1,0 +1,76 @@
+# Kitchen — 项目唯一规格与状态文档
+
+> 本文档是本项目的唯一文档。任何需求、架构、进度变更都原地更新本文件，严禁新建其他 Markdown、交接文档、日期快照文档。
+> 临时测试脚本与截图一律放服务器 `/tmp` 并在用完后删除，严禁落本地 Windows 工作区或留在项目目录。
+
+## 1. 基本信息
+- 服务器：阿里云香港轻量 `8.210.189.79`（Alibaba Cloud Linux 4，2 核，1.6GB 内存 + 4GB Swap，剩余内存约 850MB，磁盘剩余约 28GB）
+- 项目根目录（服务器）：`/srv/kitchen`
+- GitHub 仓库（公开）：`https://github.com/ZIzi821/Kitchen.git`
+- 后端运行栈：Node 24（`/usr/bin/node`，内置 `node:sqlite` 模块 `DatabaseSync`），零第三方 npm 依赖，不使用 `node_modules`
+- 数据库与上传数据：`/srv/kitchen/data/`（已 gitignore）
+- 密钥与配置：`/srv/kitchen/.env`（已 gitignore，权限 600，含 `KITCHEN_PASSWORD`、`SESSION_SECRET`、`DEEPSEEK_API_KEY`）
+- 运行方式：专用低权限系统用户运行（如 `kitchen`），systemd 服务 `kitchen.service` 守护自启
+- 初始端口：仅监听 `127.0.0.1:18089`（绑定前检查未占用）
+- 初始阶段不开公网端口、不改阿里云控制台防火墙、不动现有服务（Xray 22/443/8443/10443、Portal 2096/9181、relay-agent 9180、Xray API 10085、dsh 相关）
+
+## 2. 用户硬性规矩（最高优先级）
+1. 所有代码只写服务器 `/srv/kitchen`，本地 Windows 不留代码副本、不建本地项目目录（全程通过 SSH 操作服务器）
+2. 文档永远只有 `/srv/kitchen/SPEC.md` 这一份，原地更新，绝不另建 README/交接/日期文档
+3. 界面风格：极简、水滴般干净，像白纸/纯黑卡片；大面积留白或纯黑底、细线分隔、数字与英文食材名为主；只黑白灰 + 一种暖色表示临期；不要 AI 味重的花哨渐变/卡片阴影/图标堆砌
+4. 界面文案零句号 `。`、零解释性文字、零防御性说明文案、零废话提示，按钮只用短词（如 `确认`、`吃掉`、`+`、`保存`）
+5. 回复用户也保持简洁克制，别写长篇大论
+
+## 3. 功能范围（明确剔除项：不做课表功能）
+课表由用户的 Monash Study App 生态负责，本项目绝不做课表。只做三大模块：
+
+### 模块 A：冰箱食材
+- 字段：英文名称（主）+ 中文名（小灰字附注）、分类（肉/菜/蛋奶/水果/其他）、存放位置（冷藏/冷冻/常温，影响默认保质期）、数量与单位（如 500 g、2 个、1 袋）、放入日期、到期日期/剩余天数
+- 内置常见食材模板：选常用英文名自动带默认位置与保质期天数，可改
+- 排序：剩余天数从少到多，临期（3 天内）暖色标记、到期/过期置顶提示
+- 操作：`+` 录入（手动或粘贴导入）、`吃掉`/划掉、修改数量
+
+### 模块 B：家里调料
+- 预设中式常见调料（英文名为主），用户勾选启用
+- 状态三档极简切换：`OK`（充足）/ `Low`（快没了）/ `Out`（没了），不按克数精细管理
+- 用于菜谱匹配时判断调料齐不齐
+
+### 模块 C：菜谱与智能推荐
+- 自定义菜谱：菜名（英文或中英）、所需食材及用量、所需调料、简短步骤（纯文本，界面步骤里也不出现多余废话和句号）、耗时
+- 自动匹配（确定性规则优先）：拿菜谱所需食材和调料与现有库存对比，分三组展示：
+  1. 现在能做（食材调料全齐）
+  2. 只差一点点（缺 1–2 样，列出缺的名字）
+  3. 优先清库存（优先推荐消耗最快过期食材的菜，标注临期食材名）
+- 「一键生成推荐菜谱」：调 DeepSeek 文本 API（`https://api.deepseek.com`，OpenAI 兼容格式），根据当前最快过期的食材 + 现有 `OK`/`Low` 调料生成几道候选菜谱写入推荐列表，打开 App 菜谱页即可看到，并附小红书搜索关键词
+- 小红书边界：小红书无公开接口且反爬强，不做服务器爬虫；卡片上提供「去小红书搜」链接/深链（手机点击拉起小红书 App 或网页搜索对应关键词），用户看中后可把菜谱文字/链接存回自定义菜谱
+
+## 4. 录入与 AI 流程
+- 拍照识别主流程（用户无视觉 API Key）：朋友用 GPT 拍照识别英文包装/冰箱食材 → 页面提供「复制指令」按钮复制预设 prompt（要求输出严格 JSON 数组，字段含 name_en, name_zh, category, location, quantity, unit, shelf_days）→ 用户把 GPT 返回的 JSON 粘回 App「粘贴导入」→ 解析成极简确认列表（名字、天数、勾选框）→ 点「确认」批量入库
+- 兼容兜底：用户粘贴非标准文本时，若 `.env` 配置了 `DEEPSEEK_API_KEY`，可调用 DeepSeek 文本 API 辅助解析成标准 JSON
+- DeepSeek API Key 限制：官方文字接口不能看图，图片识别不调用 DeepSeek；Key 由用户之后自行填入服务器 `/srv/kitchen/.env` 的 `DEEPSEEK_API_KEY=`，绝不写进代码或 Git
+- 预留接口（供后续小爱音箱联动，本期只预留后端 API 路径并在 SPEC 记录）：
+  - 查询快过期食材摘要接口（供语音 TTS 播报）
+  - 触发按临期食材+调料生成推荐菜谱并写入推荐列表接口（语音触发后用户打开 App 即可看到）
+
+## 5. 登录与安全
+- 共用一个访问密码（值在 `/srv/kitchen/.env` 的 `KITCHEN_PASSWORD`，公开文档与 Git 中绝不出现明文密码）
+- 登录页只有密码框和进入按钮；登录成功后下发 HttpOnly Cookie（用 `SESSION_SECRET` 签名/随机会话），手机浏览器保持长期登录
+- 后续对外暴露必须 HTTPS（用服务器 `/opt/lego` 的 lego 签 Let's Encrypt IP 证书，参考现有 `/etc/systemd/system/portal-cert.timer` 做法但独立配置，绝不影响现有 portal 服务），并让用户在阿里云轻量控制台防火墙手动放行一个新端口（候选 `9443`，避开所有已用端口），同时确认 HTTPS 与 PWA 在 iOS Safari 和 Android Edge 可安装
+
+## 6. PWA 与推送
+- 必须有 `manifest.webmanifest`（`display: "standalone"`，名称 `Kitchen`）、简洁图标、Service Worker（保证可安装性与基础离线壳）、iOS `apple-mobile-web-app-capable` 等 meta
+- iPhone 提示用户用 Safari「分享 → 添加到主屏幕」；Android 用户浏览器是 Edge（底部 `≡` 菜单里有「安装应用 / 添加到主屏幕」）
+- 网页推送后续看实测（Android 走 FCM 在国内 ROM 可能不稳），第一版先保证 App 内数据实时拉取更新
+
+## 7. 执行阶段与当前进度
+- [x] 服务器安装 `git`，创建 `/srv/kitchen` 结构，初始化 git（branch main），写好 `.gitignore`、`.env`（600）和本 `SPEC.md`
+- [ ] 生成服务器 GitHub Deploy Key（`/root/.ssh/kitchen_deploy_ed25519`），配置服务器 git 凭据推送 `https://github.com/ZIzi821/Kitchen.git`（公开仓库但 Deploy Key 更省事，或检查服务器到 github.com 的 SSH 连通）
+- [ ] 后端 `server/`：内置 `node:sqlite` 建表 + HTTP 服务（零依赖），实现食材/调料/菜谱/推荐/导入 API 与密码登录 Cookie 校验
+- [ ] 前端 `public/`：极简 PWA（底部 3 标签：Fridge / Spices / Recipes，加号弹层录入与粘贴导入）
+- [ ] 创建低权限用户 `kitchen`，写 systemd `kitchen.service`，监听 `127.0.0.1:18089` 启动并通过全部接口自测
+- [ ] 用无头浏览器在服务器 `/tmp` 截手机尺寸图检查极简风格和零句号，看完即删 `/tmp` 截图，向用户展示/汇报效果
+- [ ] 内测通过后：配 HTTPS（lego IP 证书）+ 新端口上线（提醒用户去阿里云控制台放行端口），用户提供 `DEEPSEEK_API_KEY` 填入 `.env` 后联调菜谱生成
+- [ ] 后续用户买小爱音箱后做固定口令桥接联动（先简单触发播报与菜谱生成，不一开始做小爱开放平台审核技能）
+
+## 8. 服务器既有隔离规则（勿破坏）
+- `dsh` 用户（uid 991）受 `dsh-guard.service` nftables 限制，无法访问 tailnet 和 9180/9181/10085；本项目服务不要依赖 dsh 用户访问，也不要改动 `dsh-guard`、`xray-api-guard`
