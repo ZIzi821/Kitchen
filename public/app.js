@@ -141,17 +141,24 @@ function renderFridge() {
       </div>`).join('')}</div>`}`;
 }
 
+function kindSvg(kind) {
+  if (kind === 'bottle') return '<svg viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h5v4.5l3.5 4.2c.6.7 1 1.6 1 2.5v9.3c0 1.4-1.1 2.5-2.5 2.5h-9c-1.4 0-2.5-1.1-2.5-2.5v-9.3c0-.9.4-1.8 1-2.5l3.5-4.2V2.5z"/><path d="M5.5 14h13"/></svg>';
+  return '<svg viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 8h11"/><path d="M7.5 8v13a2.5 2.5 0 0 0 2.5 2.5h4a2.5 2.5 0 0 0 2.5-2.5V8"/><path d="M6 8l1-3.5h10l1 3.5"/><circle cx="9.8" cy="6.2" r="0.5" fill="currentColor"/><circle cx="12" cy="5.8" r="0.5" fill="currentColor"/><circle cx="14.2" cy="6.2" r="0.5" fill="currentColor"/></svg>';
+}
+
 function renderSpices() {
   const list = (S.data.spices || []).filter(s => s.enabled);
   if (list.length === 0) return `<div class="empty">空</div>`;
   return `<div class="rows">${list.map(s => `
     <div class="row">
       <div class="row-main">
-        <div class="row-name">${esc(s.name_en)}</div>
-        ${s.name_zh ? `<div class="row-sub">${esc(s.name_zh)}</div>` : ''}
+        <div class="row-name">${esc(s.name_en)}${s.name_zh ? `<span class="zh-inline">${esc(s.name_zh)}</span>` : ''}</div>
       </div>
-      <div class="seg3">
-        ${['OK', 'Low', 'Out'].map(st => `<button data-s="${st}" class="${s.status === st ? 'active' : ''}" data-act="spice-status" data-id="${s.id}" data-status="${st}">${st}</button>`).join('')}
+      <div class="spice-right">
+        <button class="kind-icon" data-act="toggle-kind" data-id="${s.id}" aria-label="kind">${kindSvg(s.kind)}</button>
+        <div class="seg3">
+          ${['OK', 'Low', 'Out'].map(st => `<button data-s="${st}" class="${s.status === st ? 'active' : ''}" data-act="spice-status" data-id="${s.id}" data-status="${st}">${st}</button>`).join('')}
+        </div>
       </div>
     </div>`).join('')}</div>`;
 }
@@ -287,12 +294,11 @@ function openSpiceSheet() {
   S.sheet = { type: 'spices' };
   const list = S.data.spices || [];
   const html = `<div class="spice-check-list">${list.map(s => `
-    <div class="row" style="padding:11px 0">
-      <label style="display:flex;align-items:center;gap:10px;flex:1;font-size:15px">
-        <input type="checkbox" ${s.enabled ? 'checked' : ''} data-spice-check="${s.id}" style="width:17px;height:17px;accent-color:#141414">
-        <span>${esc(s.name_en)}</span>
+    <div class="row" style="padding:12px 0">
+      <label class="spice-label">
+        <input type="checkbox" ${s.enabled ? 'checked' : ''} data-spice-check="${s.id}" style="width:18px;height:18px;accent-color:#141414;flex-shrink:0">
+        <span>${esc(s.name_en)}${s.name_zh ? `<span class="zh-inline">${esc(s.name_zh)}</span>` : ''}</span>
       </label>
-      ${s.name_zh ? `<span class="row-sub">${esc(s.name_zh)}</span>` : ''}
     </div>`).join('')}</div>
     <div class="field" style="margin-top:16px"><label>自定义</label><input id="sp-new" placeholder="English name"></div>
     <div class="btn-row"><button class="primary-btn" data-act="add-custom-spice">确认</button></div>`;
@@ -477,6 +483,15 @@ async function handleAct(act, el, e) {
     if (local) local.status = status;
     render();
     try { await api('/api/spices/' + id, 'PATCH', { status }); } catch (err) { toast(err.message); loadData(true); }
+    return;
+  }
+  if (act === 'toggle-kind') {
+    const id = Number(el.dataset.id);
+    const local = S.data.spices.find(s => s.id === id);
+    if (!local) return;
+    local.kind = local.kind === 'bottle' ? 'shaker' : 'bottle';
+    render();
+    try { await api('/api/spices/' + id, 'PATCH', { kind: local.kind }); } catch (err) { toast(err.message); loadData(true); }
     return;
   }
   if (act === 'add-spice') return openSpiceSheet();

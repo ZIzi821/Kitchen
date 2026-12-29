@@ -424,7 +424,8 @@ async function handleApi(req, res, url) {
     const b = await readBody();
     const status = ['OK', 'Low', 'Out'].includes(b.status) ? b.status : s.status;
     const enabled = b.enabled !== undefined ? (b.enabled ? 1 : 0) : s.enabled;
-    db.prepare('UPDATE spices SET status = ?, enabled = ? WHERE id = ?').run(status, enabled, id);
+    const kind = ['bottle', 'shaker'].includes(b.kind) ? b.kind : s.kind;
+    db.prepare('UPDATE spices SET status = ?, enabled = ?, kind = ? WHERE id = ?').run(status, enabled, kind, id);
     return send(200, { ok: true, data: getAllData() });
   }
   if (pathname === '/api/spices' && method === 'POST') {

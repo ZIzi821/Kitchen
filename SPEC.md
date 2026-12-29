@@ -33,6 +33,7 @@
 ### 模块 B：家里调料
 - 预设中式常见调料（英文名为主），用户勾选启用
 - 状态三档极简切换：`OK`（充足）/ `Low`（快没了）/ `Out`（没了），不按克数精细管理
+- 形态字段 `kind`：`bottle`（瓶装液体）/ `shaker`（撒罐粉料），行内细线轮廓图标区分，点图标切换；中文紧跟英文名后，整体字号偏大
 - 用于菜谱匹配时判断调料齐不齐
 
 ### 模块 C：菜谱与智能推荐
@@ -82,6 +83,7 @@
 - Git：Deploy Key `/root/.ssh/kitchen_deploy_ed25519` 已加官方指纹 known_hosts，SSH 别名 `github.com-kitchen` 验证通过并已 push `origin/main`
 - 服务：`kitchen.service` active（`User=kitchen`，`Restart=on-failure`，开机自启已 enable），仅绑定 `127.0.0.1:18089`，未改防火墙、未动 Xray/Portal/dsh
 - `.env` 属主改为 `kitchen:kitchen`、权限仍 `600`，供低权限服务进程读取；`DEEPSEEK_API_KEY` 当前仍为空，生成/文本兜底已做无 Key 友好降级
+- 调料 UI 迭代：中文移到英文名后小灰字内联、全局字号上调约 1-2px、新增 `kind`（bottle/shaker）细线 SVG 图标可点击切换并持久化（390px 实测零溢出零重叠）；临时截图脚本与浏览器已清理
 - 截图额外验证：服务器已装 Noto Sans CJK SC 字体供无头浏览器中文渲染；无头点击登录、模板粘贴解析入库、切标签、`生成` 无 Key 提示均通过，渲染文本零 `。` 零 JS 报错
 - 已实测通过：未登录 401、密码登录 HttpOnly 30 天 Cookie、JSON 围栏解析、批量入库、临期/过期排序、数量修改、吃掉删除、三组匹配（现在能做/只差一点点/优先清库存）、`Out` 调料不计入齐套、菜谱步骤去句号、无 Key 友好报错、语音接口 Bearer 鉴权与播报文案
 

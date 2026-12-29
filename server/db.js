@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS spices (
   name_en TEXT NOT NULL UNIQUE,
   name_zh TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'OK',
+  kind TEXT NOT NULL DEFAULT 'shaker',
   enabled INTEGER NOT NULL DEFAULT 0,
   sort INTEGER NOT NULL DEFAULT 0
 );
@@ -45,6 +46,12 @@ CREATE TABLE IF NOT EXISTS recipes (
 );
 `);
 
+const spiceCols = db.prepare('PRAGMA table_info(spices)').all().map(c => c.name);
+if (!spiceCols.includes('kind')) {
+  db.exec("ALTER TABLE spices ADD COLUMN kind TEXT NOT NULL DEFAULT 'shaker'");
+  db.exec("UPDATE spices SET kind = 'bottle' WHERE name_en IN ('Soy Sauce','Dark Soy Sauce','Vinegar','Oyster Sauce','Sesame Oil','Cooking Wine','Chili Oil','Honey','Ketchup','Rice Vinegar')");
+}
+
 const DEFAULT_SPICES = [
   ['Salt', '盐'], ['Sugar', '糖'], ['Soy Sauce', '生抽'], ['Dark Soy Sauce', '老抽'],
   ['Vinegar', '醋'], ['Oyster Sauce', '蚝油'], ['Sesame Oil', '香油'], ['Cooking Wine', '料酒'],
@@ -56,10 +63,11 @@ const DEFAULT_SPICES = [
 
 const spiceCount = db.prepare('SELECT COUNT(*) AS c FROM spices').get().c;
 if (spiceCount === 0) {
-  const insert = db.prepare('INSERT INTO spices (name_en, name_zh, status, enabled, sort) VALUES (?, ?, ?, ?, ?)');
+  const insert = db.prepare('INSERT INTO spices (name_en, name_zh, status, kind, enabled, sort) VALUES (?, ?, ?, ?, ?, ?)');
+  const bottleSet = new Set(['Soy Sauce', 'Dark Soy Sauce', 'Vinegar', 'Oyster Sauce', 'Sesame Oil', 'Cooking Wine', 'Chili Oil', 'Honey', 'Ketchup', 'Rice Vinegar']);
   const enabledPreset = new Set(['Salt', 'Sugar', 'Soy Sauce', 'Vinegar', 'Oyster Sauce', 'Sesame Oil', 'Cooking Wine', 'Cornstarch']);
   DEFAULT_SPICES.forEach(([en, zh], i) => {
-    insert.run(en, zh, 'OK', enabledPreset.has(en) ? 1 : 0, i);
+    insert.run(en, zh, 'OK', bottleSet.has(en) ? 'bottle' : 'shaker', enabledPreset.has(en) ? 1 : 0, i);
   });
 }
 
