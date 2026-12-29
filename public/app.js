@@ -219,6 +219,7 @@ function closeSheet() {
 let maxVVH = window.innerHeight || 800;
 let sheetTyping = false;
 let typingEl = null;
+let kbShrinkSeen = false;
 function syncViewport() {
   const backdrop = document.querySelector('.backdrop');
   const sheet = document.querySelector('.sheet');
@@ -227,11 +228,8 @@ function syncViewport() {
     document.body.classList.remove('kb-open');
     return;
   }
-  const active = document.activeElement;
-  if (active && active.matches && active.matches('input, textarea, select') && active.type !== 'checkbox' && active.type !== 'button' && backdrop.contains(active)) {
-    sheetTyping = true;
-    typingEl = active;
-  }
+  if (vv && vv.height < maxVVH * 0.85) kbShrinkSeen = true;
+  if (kbShrinkSeen && vv && vv.height >= maxVVH * 0.95 && (window.innerHeight >= maxVVH * 0.95 || window.innerHeight < maxVVH * 0.85)) { kbShrinkSeen = false; sheetTyping = false; typingEl = null; }
   const kbOpen = sheetTyping && typingEl && document.contains(typingEl);
   document.body.classList.toggle('kb-open', kbOpen);
   if (!kbOpen) {
@@ -296,8 +294,8 @@ function renderAddItemSheet() {
         ${TEMPLATES.map((t, i) => `<option value="${i}" ${String(S.manual.tpl) === String(i) ? 'selected' : ''}>${esc(t[0])} ${esc(t[1])}</option>`).join('')}
       </select></div>
       <div class="grid2">
-        <div class="field"><label>Name</label><input id="f-name" placeholder="English" value="${esc(S.manual.name)}"></div>
-        <div class="field"><label>中文名</label><input id="f-zh" placeholder="可单填" value="${esc(S.manual.zh)}"></div>
+        <div class="field"><label>英文名</label><input id="f-name" value="${esc(S.manual.name)}"></div>
+        <div class="field"><label>中文名</label><input id="f-zh" value="${esc(S.manual.zh)}"></div>
       </div>
       <div class="field"><label>位置</label><div class="choice-row" id="f-locs">
         ${Object.entries(LOC_LABEL).map(([k, v]) => `<button class="choice ${S.manualLoc === k ? 'active' : ''}" data-act="manual-loc" data-loc="${k}">${v}</button>`).join('')}
@@ -741,6 +739,18 @@ document.addEventListener('change', e => {
     api('/api/spices/' + id, 'PATCH', { enabled: t.checked }).then(r => { S.data = r.data; render(); }).catch(err => toast(err.message));
   }
 });
+
+document.addEventListener('pointerdown', e => {
+  if (!document.body.classList.contains('kb-open')) return;
+  const t = e.target;
+  const isInput = t && t.closest && t.closest('input, textarea, select') && !t.matches('input[type="checkbox"], input[type="button"], input[type="radio"]');
+  if (!isInput) {
+    sheetTyping = false;
+    typingEl = null;
+    setTimeout(syncViewport, 30);
+    setTimeout(syncViewport, 200);
+  }
+}, true);
 
 document.addEventListener('focusin', e => {
   const t = e.target;

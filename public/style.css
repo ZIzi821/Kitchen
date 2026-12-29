@@ -121,5 +121,5 @@ body.kb-open .sheet-body { padding-bottom: 16px; }
 .spice-label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; font-size: 17px; }
 
 input, select, textarea { font-size: 16px !important; }
-body.kb-open .backdrop { display: block; background: rgba(0,0,0,0.18); }
+body.kb-open .backdrop { display: block; background: rgba(0,0,0,0.18); top: 0 !important; bottom: 0; height: auto !important; }
 body.kb-open .sheet { position: fixed; left: 0; right: 0; margin: 0 auto; border-radius: 18px 18px 0 0; max-height: none; }
