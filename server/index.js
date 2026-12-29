@@ -1,4 +1,5 @@
 const http = require('node:http');
+const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -21,6 +22,11 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 const DEEPSEEK_KEY = process.env.DEEPSEEK_API_KEY || '';
 const PORT = Number(process.env.PORT || 18089);
 const HOST = process.env.HOST || '127.0.0.1';
+const TLS_PORT = Number(process.env.TLS_PORT || 0);
+const TLS_HOST = process.env.TLS_HOST || '0.0.0.0';
+const TLS_CERT = process.env.TLS_CERT || '/etc/kitchen/tls/cert.pem';
+const TLS_KEY = process.env.TLS_KEY || '/etc/kitchen/tls/key.pem';
+const loginFails = new Map();
 const SESSION_DAYS = 30;
 const publicDir = path.join(rootDir, 'public');
 
@@ -344,9 +350,19 @@ async function handleApi(req, res, url) {
   };
 
   if (pathname === '/api/login' && method === 'POST') {
+    const ip = req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const rec = loginFails.get(ip);
+    if (rec && rec.resetAt > now && rec.count >= 10) return send(429, { error: '稍后再试' });
     const body = await readBody();
-    if (!safeEq(body.password || '', PASSWORD)) return send(401, { error: '密码错误' });
-    const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    if (!safeEq(body.password || '', PASSWORD)) {
+      const cur = rec && rec.resetAt > now ? rec : { count: 0, resetAt: now + 10 * 60 * 1000 };
+      cur.count += 1;
+      loginFails.set(ip, cur);
+      return send(401, { error: '密码错误' });
+    }
+    loginFails.delete(ip);
+    const secure = (req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https') ? '; Secure' : '';
     return send(200, { ok: true }, {
       'Set-Cookie': `kitchen_session=${makeSessionToken()}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}`
     });
@@ -546,7 +562,7 @@ function serveStatic(req, res, url) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+async function onRequest(req, res) {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); res.end(); return; }
   try {
@@ -560,7 +576,34 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ error: '服务器开小差' }));
     }
   }
+}
+
+const server = http.createServer(onRequest);
+server.on('error', err => {
+  console.error('listen error:', err.message);
+  process.exit(1);
 });
+
+server.listen(PORT, HOST, () => {
+  console.log('Kitchen listening on http://' + HOST + ':' + PORT);
+});
+
+if (TLS_PORT > 0 && fs.existsSync(TLS_CERT) && fs.existsSync(TLS_KEY)) {
+  const readTls = () => ({ key: fs.readFileSync(TLS_KEY), cert: fs.readFileSync(TLS_CERT) });
+  const tlsServer = https.createServer(readTls(), onRequest);
+  tlsServer.on('error', err => console.error('tls listen error:', err.message));
+  tlsServer.listen(TLS_PORT, TLS_HOST, () => {
+    console.log('Kitchen listening on https://' + TLS_HOST + ':' + TLS_PORT);
+  });
+  let reloading = false;
+  fs.watchFile(TLS_CERT, { interval: 60000 }, () => {
+    if (reloading) return;
+    reloading = true;
+    try { tlsServer.setSecureContext(readTls()); console.log('TLS certificate reloaded'); }
+    catch (e) { console.error('TLS reload failed:', e.message); }
+    finally { setTimeout(() => { reloading = false; }, 1000); }
+  });
+}
 
 server.on('error', err => {
   console.error('listen error:', err.message);

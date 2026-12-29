@@ -55,14 +55,11 @@
 - 已预留语音接口路径（需登录 Cookie 或 `Authorization: Bearer <SESSION_SECRET>`）：
   - `GET /api/voice/expiring`：返回 `{text, count, items}`，`text` 为 3 天内到期食材中文播报句
   - `POST /api/voice/generate`：触发 DeepSeek 生成并写入推荐列表，返回 `{text, count, ids}`（未配 Key 返回 503）
-- 已预留语音接口路径（需登录 Cookie 或 ）：
-  - ：返回 ， 为 3 天内到期食材中文播报句
-  - ：触发 DeepSeek 生成并写入推荐列表，返回 （未配 Key 返回 503）
 
 ## 5. 登录与安全
 - 共用一个访问密码（值在 `/srv/kitchen/.env` 的 `KITCHEN_PASSWORD`，公开文档与 Git 中绝不出现明文密码）
 - 登录页只有密码框和进入按钮；登录成功后下发 HttpOnly Cookie（用 `SESSION_SECRET` 签名/随机会话），手机浏览器保持长期登录
-- 后续对外暴露必须 HTTPS（用服务器 `/opt/lego` 的 lego 签 Let's Encrypt IP 证书，参考现有 `/etc/systemd/system/portal-cert.timer` 做法但独立配置，绝不影响现有 portal 服务），并让用户在阿里云轻量控制台防火墙手动放行一个新端口（候选 `9443`，避开所有已用端口），同时确认 HTTPS 与 PWA 在 iOS Safari 和 Android Edge 可安装
+- 对外暴露必须 HTTPS（已实现：lego 签 Let's Encrypt IP 证书，独立目录 `/var/lib/lego-kitchen` 与脚本 `deploy/kitchen-cert.sh`、独立 `kitchen-cert.timer`，不影响 portal；证书复制到 `/etc/kitchen/tls/` 属 `root:kitchen` 640，后端热加载免重启）；HTTPS 监听 `0.0.0.0:9443`，原 `127.0.0.1:18089` HTTP 保留供本机/SSH 隧道访问；待用户在阿里云轻量控制台防火墙手动放行 TCP `9443` 后，用 `https://8.210.189.79:9443` 访问，并确认 iOS Safari 和 Android Edge 可安装 PWA
 
 ## 6. PWA 与推送
 - 必须有 `manifest.webmanifest`（`display: "standalone"`，名称 `Kitchen`）、简洁图标、Service Worker（保证可安装性与基础离线壳）、iOS `apple-mobile-web-app-capable` 等 meta
@@ -76,13 +73,16 @@
 - [x] 前端 `public/`：极简 PWA（底部 3 标签：Fridge / Spices / Recipes，加号弹层录入与粘贴导入）
 - [x] 创建低权限用户 `kitchen`，写 systemd `kitchen.service`（已 enable），监听 `127.0.0.1:18089` 启动并通过全部接口自测
 - [x] 用无头浏览器在服务器 `/tmp` 截手机尺寸图（390×844@2x：登录/Fridge/粘贴导入/Spices/Recipes）检查极简风格和零句号，全部通过；截图与临时脚本/浏览器缓存看完即删，测试数据已清空，库内当前 0 食材 0 菜谱
-- [ ] 内测通过后：配 HTTPS（lego IP 证书）+ 新端口上线（提醒用户去阿里云控制台放行端口），用户提供 `DEEPSEEK_API_KEY` 填入 `.env` 后联调菜谱生成
+- [x] 内测通过，配好 HTTPS（lego IP 证书 + 独立 timer 自动续期）与 `9443` 监听、登录限流（单 IP 10 分钟 10 次失败返回 429 `稍后再试`）与 HTTPS `Secure` Cookie
+- [ ] 用户在阿里云轻量控制台防火墙手动放行 TCP `9443`（当前从外网测 9443 未通，待放行后用手机流量验证 `https://8.210.189.79:9443` 与添加到主屏幕）
+- [ ] 用户提供 `DEEPSEEK_API_KEY` 填入 `.env` 后联调菜谱生成与非标准文本解析兜底
 - [ ] 后续用户买小爱音箱后做固定口令桥接联动（先简单触发播报与菜谱生成，不一开始做小爱开放平台审核技能）
 
 ## 7.1 当前运行状态备注（原地更新）
 - Git：Deploy Key `/root/.ssh/kitchen_deploy_ed25519` 已加官方指纹 known_hosts，SSH 别名 `github.com-kitchen` 验证通过并已 push `origin/main`
 - 服务：`kitchen.service` active（`User=kitchen`，`Restart=on-failure`，开机自启已 enable），仅绑定 `127.0.0.1:18089`，未改防火墙、未动 Xray/Portal/dsh
 - `.env` 属主改为 `kitchen:kitchen`、权限仍 `600`，供低权限服务进程读取；`DEEPSEEK_API_KEY` 当前仍为空，生成/文本兜底已做无 Key 友好降级
+- HTTPS：`TLS_PORT=9443` 已写入 `.env`（权限属主不变），`kitchen.service` 同时监听 `127.0.0.1:18089` 与 `0.0.0.0:9443`；`kitchen-cert.timer` 每 12h 续期，`setSecureContext` 每分钟检测证书文件变更热加载
 - 调料 UI 迭代：中文移到英文名后小灰字内联、全局字号上调约 1-2px、新增 `kind`（bottle/shaker）细线 SVG 图标可点击切换并持久化（390px 实测零溢出零重叠）；临时截图脚本与浏览器已清理
 - 截图额外验证：服务器已装 Noto Sans CJK SC 字体供无头浏览器中文渲染；无头点击登录、模板粘贴解析入库、切标签、`生成` 无 Key 提示均通过，渲染文本零 `。` 零 JS 报错
 - 已实测通过：未登录 401、密码登录 HttpOnly 30 天 Cookie、JSON 围栏解析、批量入库、临期/过期排序、数量修改、吃掉删除、三组匹配（现在能做/只差一点点/优先清库存）、`Out` 调料不计入齐套、菜谱步骤去句号、无 Key 友好报错、语音接口 Bearer 鉴权与播报文案
