@@ -93,6 +93,7 @@
   - 食材支持纯中文名保存：`name_en` 可留空只填中文名（placeholder `可单填`），前端与后端 `normalizeItem`/`PATCH` 均回退用中文名作 `name_en`，列表 `row-sub` 对相同中英文去重不重复显示；`f-name`/`f-zh` 框内 placeholder 已按要求清空（标签改为 `英文名`/`中文名`），SW 缓存升级至 `kitchen-shell-v7`
   - 键盘与中文入库验证：服务器 CDN 下载浏览器被限速至约 100KB/s，改用 npm 小包 `jsdom` 直接加载真实 `app.js` 对接真实后端（模拟完全不改变 `visualViewport`/`innerHeight` 的最坏键盘 + 内部滚动容器坐标模型），实测底部输入框滚至 `top:181 bottom:225`（估算键盘顶 `473` 上方）、切输入框保持 `kb-open`、blur 恢复底部弹层、纯中文 `纯中文测试菜` 入库无重复副标题、二次点击删除成功，用户自录 2 条食材未动；测试脚本与 jsdom 均已删除
   - 输入法 `˅` 收起不触发 blur 导致弹层卡在半屏顶部的修复（SW v7）：`kb-open` 时 `.backdrop` 强制 `inset:0` 铺满全屏不再露白底；进入/退出紧凑输入态改为纯事件驱动（只由 `focusin` 开启，`syncViewport` 内不再轮询 `activeElement` 防复活），捕获阶段 `pointerdown` 点到任何非输入框（位置按钮/模板/确认/关闭/遮罩）立即清 `sheetTyping` 恢复完整底部弹层并保留草稿；若浏览器上报过键盘缩放（`kbShrinkSeen`），`visualViewport` 高度恢复即视为键盘收起（覆盖输入法 `˅` 隐藏不 blur 场景）。jsdom 实测上述全部场景通过，用户 2 条食材未动，临时脚本与依赖已清理
+  - 桌面误触紧凑模式与键盘自动回弹（SW v8）：新增 `touchMode`（初值取 `matchMedia('(pointer: coarse)')`，`pointerdown` 按 `pointerType` 为 mouse/touch 动态更新），桌面鼠标点击输入框永不进入紧凑模式、弹层零移动零滚动；普通弹层打开时不再隐藏 `.nav`（仅 `kb-open` 隐藏）；自动回弹不依赖 blur/外部点击——跟踪本次输入期间 `minVVH`，在 resize 事件中 `vhNow >= minVVH + 80 && vhNow >= maxVVH*0.88` 即判定键盘收起并自动恢复底部弹层（兼容 60fps 逐帧收起动画），输入框按 Enter 也立即 blur 并收起回弹。jsdom 双场景实测全过（桌面鼠标零跳动、手机底部输入框 152–196px 可见、无 blur 逐帧收起自动回弹、纯中文入库与二次删除、用户 2 条食材未动）
   - 验证：390×844@2x 无头 Chromium 全过（位置切换保留输入、跨标签草稿保留、食材/调料/菜谱二次确认删除、调料改名同步菜谱引用、模拟键盘视口压到 380px 时 sheet 底边 380px 且焦点输入框在 234–280px 可见区内、底栏隐藏、零 `。`、零 JS 报错）；测试期间用户自录的 `Maki` 数据全程未动；临时 Playwright/浏览器/截图与本地临时截图目录均已删除（截图测试新装系统库 `cups-libs`、`pango`）
 
 ## 8. 服务器既有隔离规则（勿破坏）

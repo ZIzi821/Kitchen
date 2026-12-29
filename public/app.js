@@ -208,18 +208,20 @@ function openSheet(title, html, rightHtml = '') {
   syncViewport();
 }
 function closeSheet() {
-  sheetTyping = false;
-  typingEl = null;
   S.sheet = null;
   S.importPreview = null;
   $('#sheet-root').innerHTML = '';
-  document.body.classList.remove('sheet-open');
+  document.body.classList.remove('sheet-open', 'kb-open');
+  sheetTyping = false;
+  typingEl = null;
   setTimeout(syncViewport, 150);
 }
 let maxVVH = window.innerHeight || 800;
+let minVVH = window.innerHeight || 800;
+let touchMode = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 let sheetTyping = false;
 let typingEl = null;
-let kbShrinkSeen = false;
+let focusInAt = 0;
 function syncViewport() {
   const backdrop = document.querySelector('.backdrop');
   const sheet = document.querySelector('.sheet');
@@ -230,7 +232,14 @@ function syncViewport() {
   }
   if (vv && vv.height < maxVVH * 0.85) kbShrinkSeen = true;
   if (kbShrinkSeen && vv && vv.height >= maxVVH * 0.95 && (window.innerHeight >= maxVVH * 0.95 || window.innerHeight < maxVVH * 0.85)) { kbShrinkSeen = false; sheetTyping = false; typingEl = null; }
-  const kbOpen = sheetTyping && typingEl && document.contains(typingEl);
+  const vhNow = vv ? vv.height : (window.innerHeight || maxVVH);
+  if (sheetTyping) minVVH = Math.min(minVVH, vhNow);
+  else minVVH = vhNow;
+  if (sheetTyping && touchMode && Date.now() - focusInAt > 500 && vhNow >= minVVH + 80 && vhNow >= maxVVH * 0.88) {
+    sheetTyping = false;
+    typingEl = null;
+  }
+  const kbOpen = touchMode && sheetTyping && typingEl && document.contains(typingEl);
   document.body.classList.toggle('kb-open', kbOpen);
   if (!kbOpen) {
     document.documentElement.style.removeProperty('--vv-h');
@@ -741,6 +750,8 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') touchMode = false;
+  else if (e.pointerType === 'touch') touchMode = true;
   if (!document.body.classList.contains('kb-open')) return;
   const t = e.target;
   const isInput = t && t.closest && t.closest('input, textarea, select') && !t.matches('input[type="checkbox"], input[type="button"], input[type="radio"]');
@@ -757,10 +768,16 @@ document.addEventListener('focusin', e => {
   if (!t.matches || !t.matches('input, textarea, select')) return;
   if (t.type === 'checkbox' || t.type === 'button') return;
   const sheet = document.querySelector('.sheet');
-  if (sheet && sheet.contains(t)) { sheetTyping = true; typingEl = t; }
-  for (const ms of [30, 150, 350, 650]) setTimeout(syncViewport, ms);
+  if (sheet && sheet.contains(t) && touchMode) {
+    sheetTyping = true;
+    typingEl = t;
+    focusInAt = Date.now();
+    minVVH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    for (const ms of [30, 150, 350, 650]) setTimeout(syncViewport, ms);
+  }
 });
 document.addEventListener('focusout', () => {
+  if (!sheetTyping) return;
   setTimeout(() => {
     const act = document.activeElement;
     const sheet = document.querySelector('.sheet');
@@ -768,6 +785,17 @@ document.addEventListener('focusout', () => {
     if (!stillTyping) { sheetTyping = false; typingEl = null; }
     syncViewport();
   }, 260);
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const t = e.target;
+  if (t && t.closest && t.closest('.sheet') && t.matches('input') && t.type !== 'checkbox') {
+    e.preventDefault();
+    sheetTyping = false;
+    typingEl = null;
+    t.blur();
+    setTimeout(syncViewport, 30);
+  }
 });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', syncViewport);
