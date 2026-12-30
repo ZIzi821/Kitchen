@@ -29,8 +29,8 @@
 - 内置食材清单 `server/catalog.js`（392 种日常食材，每条含 `en/zh/category/location/days/unit/aliases`，零重名，覆盖肉禽蛋奶、水产、叶菜根茎瓜茄豆菌菇葱姜蒜、水果、米面粮油面点、豆制品、干货坚果、酱料酱菜罐头、冷冻半成品冰品）：`GET /api/catalog` 返回全表供前端输入时实时检索，`matchFood`/`matchFoodLocal` 按精确匹配优先、最长词包含匹配打分
 - 自动天数：名字命中清单后自动带出默认位置、保质天数与单位（单位仅在未填或非手动改过时覆盖），`保质天数` 标签旁显示小灰字 `自动`（`.auto-tag`）；用户手动改天数立即隐藏 `自动`（`autoDays=false`）；手动点位置按钮带出该位置默认天数并显示 `自动`；提交时若命中清单，`name_en` 存清单标准英文名便于菜谱匹配，`name_zh` 存用户输入原名（英文输入则存清单中文名）
 - 双门冰箱交互界面（Fridge 主页，`renderFridge`）：
-  - 细线白底双门机身 `.fridge-shell`（320px 宽），上门短为 `冷冻`（150px，对应 `frozen`），下门长为 `冷藏`（262px，对应 `chilled`），门上显示标签、剩余最短天数（≤3 天暖色）和大号件数
-  - 开场拉近动画：每次冷启动首次渲染 Fridge 时加 `.fridge-intro` 播放 `fridgeApproach`（1.1s `scale(0.26)→1` 由远拉近淡入），`fridgeIntroDone` 保证切标签不重播；支持 `prefers-reduced-motion` 关闭动画
+  - 3D 立体双门机身 `.fridge-3d`（宽保持 300px，总高 548px，纵深 56px）：由矩阵验算严丝合缝的顶面 `.cab-top`（`rotateX(90deg) translateZ(274px)`）、左右侧面（`rotateY(±90deg) translateZ(150px)`）、底面与内背板组成，静置默认 `rotateY(16deg) rotateX(4deg)` 侧俯视角；上门短为 `冷冻`（高 176px，对应 `frozen`），下门长为 `冷藏`（高 336px，对应 `chilled`）；门板双面 `preserve-3d`（`.door-front` 白门板把手 + 件数与临期天数、`.door-back` 内门板置物架 `backface-visibility:hidden`），关门位于 `translateZ(24px)`，内部货架 `.comp-in` 凹进在 `translateZ(-16px)` 形成真实进深
+  - 开场拉近动画：每次冷启动首次渲染 Fridge 时外层 `.fridge-stage` 加 `.fridge-intro` 播放 `fridgeApproach`（1.15s `scale(0.28)→1` 相机拉近，不覆盖机身内部 3D transform），`fridgeIntroDone` 保证切标签不重播；开门时机身 `.fridge-3d` 原地切 `.focused`（转为接近正视 `rotateY(5deg) rotateX(2deg)` 方便阅读货架），支持 `prefers-reduced-motion` 关闭动画
   - 开门动画：`.compartment` `perspective: 1100px`，`.door` `transform-origin: left center` 过渡 0.62s 至 `rotateY(-104deg)` 向外推开；点击门只原地切换现有 DOM 节点的 `.open` class（禁止 innerHTML 重绘替换节点导致过渡失效），`S.openDoor` 记录状态使编辑弹层关闭后仍保持开门；支持同时只开一扇或重复点击/点内部 `关上` 关门
   - 门内 `.comp-in` 直接陈列对应位置食材行（中文名优先，右侧天数暖色临期，可滚动，点行打开编辑弹层）；常温（`ambient`）食材不占门，放在冰箱下方 `常温 · N` 细线栏点击展开；某扇门开着时点右上角 `+` 自动预选该位置及对应默认天数
 - 排序：剩余天数从少到多，临期（3 天内）暖色标记、到期/过期置顶提示
@@ -96,7 +96,7 @@
 - 调料 UI 迭代：中文移到英文名后小灰字内联、全局字号上调约 1-2px、新增 `kind`（bottle/shaker）细线 SVG 图标可点击切换并持久化（390px 实测零溢出零重叠）；临时截图脚本与浏览器已清理
 - 截图额外验证：服务器已装 Noto Sans CJK SC 字体供无头浏览器中文渲染；无头点击登录、模板粘贴解析入库、切标签、`生成` 无 Key 提示均通过，渲染文本零 `。` 零 JS 报错
 - 已实测通过：未登录 401、密码登录 HttpOnly 30 天 Cookie、JSON 围栏解析、批量入库、临期/过期排序、数量修改、吃掉删除、三组匹配（现在能做/只差一点点/优先清库存）、`Out` 调料不计入齐套、菜谱步骤去句号、无 Key 友好报错、语音接口 Bearer 鉴权与播报文案
-- 2026-12-30 双门冰箱开场与开门动画（已 push，SW v11）：严格 jsdom（捕获 `jsdomError` 与全局异常，`try/finally` 清理测试数据）实测开场动画仅冷启动播一次、上下门标签与数量准确、上门点击为同一 DOM 节点切 `.open` class（CSS 过渡可执行）、下门冷盘/临期暖色、门内点食材弹编辑且关门状态保持、门开时点 `+` 预选对应位置、`关上` 按钮、常温折叠展开；用户食材 id 29/33 全程未动，临时脚本与依赖已清理
+- 2026-12-30 双门冰箱开场与开门动画（已 push，SW v12（后续升级为 3D 立体机身，门体加高为 176/336px，宽不变，SW v12）：严格 jsdom（捕获 `jsdomError` 与全局异常，`try/finally` 清理测试数据）实测开场动画仅冷启动播一次、上下门标签与数量准确、上门点击为同一 DOM 节点切 `.open` class（CSS 过渡可执行）、下门冷盘/临期暖色、门内点食材弹编辑且关门状态保持、门开时点 `+` 预选对应位置、`关上` 按钮、常温折叠展开；用户食材 id 29/33 全程未动，临时脚本与依赖已清理
 - 2026-12-30 调料分组与调料批量导入（已 push，SW v10）：新增 `server/spice-catalog.js`（157 项）与 `spicePrompt`；`POST /api/spices` 支持批量与自动匹配形态/中文名；`/api/import/parse` 支持 `mode:'spices'`；Spices 按 `粉类`/`水类型` 分组，`+` 弹层双标签。API 与严格 jsdom（捕获 `jsdomError`）实测分组渲染、粘贴解析 3 项确认导入、`toggle-kind` 跨组持久化全过，测试后用户原 9 个启用项（含用户自加的 `Maki`）的 `status`/`kind`/`enabled` 与启动前完全一致，临时依赖与脚本已删除
 - 2026-12-29 入库综合精简与清单上线（已 push）：
   - 修复 `kbShrinkSeen is not defined`：此前删声明时残留两行 `kbShrinkSeen` 读写（非严格模式写未声明变量挂全局、未赋值即读抛 ReferenceError），已彻底删除并 grep 确认零引用

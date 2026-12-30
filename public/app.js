@@ -100,9 +100,12 @@ function fridgeDoorHtml(loc, label, arr, heightClass) {
       ${fridgeCompItems(arr)}
     </div>
     <div class="door ${S.openDoor === loc ? 'open' : ''}" data-act="fridge-door" data-loc="${loc}" role="button" aria-label="${label}">
-      <div class="door-top"><span class="door-label">${label}</span>${minD !== null ? `<span class="door-min ${minD <= 3 ? 'warm' : ''}">${minD}d</span>` : ''}</div>
-      <div class="door-num">${arr.length}</div>
-      <div class="door-handle"></div>
+      <div class="door-front">
+        <div class="door-top"><span class="door-label">${label}</span>${minD !== null ? `<span class="door-min ${minD <= 3 ? 'warm' : ''}">${minD}d</span>` : ''}</div>
+        <div class="door-num">${arr.length}</div>
+        <div class="door-handle"></div>
+      </div>
+      <div class="door-back"><div class="door-rack"></div><div class="door-rack"></div><div class="door-rack"></div></div>
     </div>
   </div>`;
 }
@@ -118,10 +121,18 @@ function renderFridge() {
   return `
     ${expCount > 0 ? `<div class="summary">${expCount} 样临期</div>` : ''}
     <div class="fridge-stage ${intro ? 'fridge-intro' : ''}">
-      <div class="fridge-shell">
-        ${fridgeDoorHtml('frozen', '冷冻', frozen, 'comp-upper')}
-        <div class="comp-gap"></div>
-        ${fridgeDoorHtml('chilled', '冷藏', chilled, 'comp-lower')}
+      <div class="fridge-scene">
+        <div class="fridge-3d ${S.openDoor ? 'focused' : ''}">
+          <div class="cab-face cab-top"></div>
+          <div class="cab-face cab-left"></div>
+          <div class="cab-face cab-right"></div>
+          <div class="cab-face cab-bottom"></div>
+          <div class="cab-back"></div>
+          <div class="comp-mid-bar"></div>
+          ${fridgeDoorHtml('frozen', '冷冻', frozen, 'comp-upper')}
+          ${fridgeDoorHtml('chilled', '冷藏', chilled, 'comp-lower')}
+        </div>
+        <div class="fridge-floor"></div>
       </div>
     </div>
     ${ambient.length ? `<div class="ambient-wrap">
@@ -507,7 +518,9 @@ async function handleAct(act, el, e) {
   if (act === 'fridge-door') {
     const loc = el.dataset.loc;
     S.openDoor = S.openDoor === loc ? null : loc;
-    document.querySelectorAll('.fridge-shell .door').forEach(d => d.classList.toggle('open', d.dataset.loc === S.openDoor));
+    document.querySelectorAll('.fridge-3d .door').forEach(d => d.classList.toggle('open', d.dataset.loc === S.openDoor));
+    const cab = document.querySelector('.fridge-3d');
+    if (cab) cab.classList.toggle('focused', !!S.openDoor);
     return;
   }
   if (act === 'ambient-toggle') { S.ambientOpen = !S.ambientOpen; render(); return; }
