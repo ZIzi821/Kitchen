@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { db } = require('./db');
 const { CATALOG, matchFood } = require('./catalog');
+const { SPICE_CATALOG, matchSpice, SPICE_PROMPT } = require('./spice-catalog');
 
 const rootDir = path.join(__dirname, '..');
 const envPath = path.join(rootDir, '.env');
@@ -400,7 +401,7 @@ async function handleApi(req, res, url) {
     return send(200, { ok: true }, { 'Set-Cookie': 'kitchen_session=; HttpOnly; Path=/; Max-Age=0' });
   }
   if (pathname === '/api/me' && method === 'GET') return send(200, { ok: true });
-  if (pathname === '/api/prompt' && method === 'GET') return send(200, { prompt: IMPORT_PROMPT });
+  if (pathname === '/api/prompt' && method === 'GET') return send(200, { prompt: IMPORT_PROMPT, spicePrompt: SPICE_PROMPT });
   if (pathname === '/api/catalog' && method === 'GET') return send(200, { catalog: CATALOG });
   if (pathname === '/api/bootstrap' && method === 'GET') return send(200, getAllData());
   if (pathname === '/api/items' && method === 'POST') {
@@ -481,14 +482,27 @@ async function handleApi(req, res, url) {
   }
   if (pathname === '/api/spices' && method === 'POST') {
     const b = await readBody();
-    const name = cleanText(b.name_en, 50);
-    if (!name) return send(400, { error: 'EMPTY' });
-    const ex = db.prepare('SELECT id FROM spices WHERE lower(name_en) = lower(?)').get(name);
-    if (ex) {
-      db.prepare('UPDATE spices SET enabled = 1 WHERE id = ?').run(ex.id);
-    } else {
-      db.prepare('INSERT INTO spices (name_en, name_zh, status, enabled, sort) VALUES (?, ?, ?, 1, 999)').run(name, cleanText(b.name_zh, 30), 'OK');
+    const list = Array.isArray(b) ? b : Array.isArray(b.items) ? b.items : [b];
+    let added = 0;
+    for (const item of list.slice(0, 100)) {
+      const rawObj = typeof item === 'string' ? { name: item } : (item || {});
+      const rawName = cleanText(rawObj.name || rawObj.name_en || rawObj.name_zh || '', 50);
+      if (!rawName) continue;
+      const hit = matchSpice(rawName) || (rawObj.name_zh ? matchSpice(rawObj.name_zh) : null);
+      const hasCn = /[一-龥]/.test(rawName);
+      const nameEn = hit ? hit.name_en : cleanText(rawObj.name_en || rawName, 50);
+      const nameZh = cleanText(rawObj.name_zh || '', 30) || (hit ? (hasCn ? rawName : hit.name_zh) : '');
+      const kind = ['bottle', 'shaker'].includes(rawObj.kind) ? rawObj.kind : (hit ? hit.kind : (/酱|油|醋|酒|汁|露/.test(nameZh || nameEn) ? 'bottle' : 'shaker'));
+      const ex = db.prepare('SELECT id FROM spices WHERE lower(name_en) = lower(?)').get(nameEn)
+        || (nameZh ? db.prepare("SELECT id FROM spices WHERE name_zh = ? AND name_zh != ''").get(nameZh) : null);
+      if (ex) {
+        db.prepare('UPDATE spices SET enabled = 1 WHERE id = ?').run(ex.id);
+      } else {
+        db.prepare('INSERT INTO spices (name_en, name_zh, status, kind, enabled, sort) VALUES (?, ?, ?, ?, 1, 999)').run(nameEn, nameZh, 'OK', kind);
+      }
+      added++;
     }
+    if (!added) return send(400, { error: 'EMPTY' });
     return send(200, { ok: true, data: getAllData() });
   }
 
@@ -524,6 +538,37 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/import/parse' && method === 'POST') {
     const b = await readBody();
     const text = String(b.text || '').trim();
+    if (b.mode === 'spices') {
+      if (!text) return send(400, { error: 'EMPTY' });
+      const toSpArr = p => Array.isArray(p) ? p : (p && Array.isArray(p.spices) ? p.spices : (p && Array.isArray(p.items) ? p.items : null));
+      let rawList = null;
+      try { rawList = toSpArr(extractJson(text)); } catch {}
+      if (!rawList) {
+        try {
+          const aiJson = await callDeepSeek([
+            { role: 'system', content: 'Convert seasoning names from user text into strict JSON {"spices":[{"name":"name"}]}. Output JSON only.' },
+            { role: 'user', content: text.slice(0, 12000) }
+          ]);
+          rawList = toSpArr(aiJson);
+        } catch (e) {
+          return send(e.code === 'NO_KEY' ? 400 : 502, { error: e.code === 'NO_KEY' ? '请粘贴 JSON' : '解析失败' });
+        }
+      }
+      if (!Array.isArray(rawList)) return send(400, { error: '格式不对' });
+      const seen = new Set();
+      const items = [];
+      for (const raw of rawList.slice(0, 120)) {
+        const s = typeof raw === 'string' ? raw : String((raw && (raw.name || raw.name_zh || raw.name_en)) || '').trim();
+        if (!s) continue;
+        const hit = matchSpice(s);
+        const nameEn = hit ? hit.name_en : cleanText(s, 50);
+        if (!nameEn || seen.has(nameEn.toLowerCase())) continue;
+        seen.add(nameEn.toLowerCase());
+        const hasCn = /[一-龥]/.test(s);
+        items.push({ name_en: nameEn, name_zh: hit ? (hasCn ? s : hit.name_zh) : '', kind: hit ? hit.kind : (/酱|油|醋|酒|汁|露/.test(s) ? 'bottle' : 'shaker') });
+      }
+      return send(200, { ok: true, mode: 'spices', items, prompt: SPICE_PROMPT });
+    }
     if (!text) return send(400, { error: 'EMPTY' });
     let arr = null;
     try { arr = toItemArray(extractJson(text)); } catch {}
@@ -612,6 +657,20 @@ async function onRequest(req, res) {
     }
   }
 }
+
+const ensureSpicePresets = () => {
+  try {
+    const rows = db.prepare('SELECT name_en, name_zh FROM spices').all();
+    const hasEn = new Set(rows.map(r => String(r.name_en).toLowerCase()));
+    const hasZh = new Set(rows.map(r => r.name_zh).filter(Boolean));
+    const ins = db.prepare("INSERT INTO spices (name_en, name_zh, status, kind, enabled, sort) VALUES (?, ?, 'OK', ?, 0, ?)");
+    SPICE_CATALOG.forEach((s, i) => {
+      if (hasEn.has(s.en.toLowerCase()) || (s.zh && hasZh.has(s.zh))) return;
+      ins.run(s.en, s.zh, s.kind, 1000 + i);
+    });
+  } catch (e) { console.error('spice preset seed failed:', e.message); }
+};
+ensureSpicePresets();
 
 const server = http.createServer(onRequest);
 server.on('error', err => {

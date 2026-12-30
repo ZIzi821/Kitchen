@@ -2,12 +2,13 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const LOC_LABEL = { chilled: '冷藏', frozen: '冷冻', ambient: '常温' };
+const FALLBACK_SPICE_PROMPT = 'Recognize all seasoning bottles, jars, spice shakers and packets in my photo. Output ONLY a strict JSON array with no markdown. Each item: {"name":"seasoning name in Chinese or English"}';
 const DEFAULT_SHELF = { chilled: 4, frozen: 30, ambient: 14 };
 const TAB_LABEL = { fridge: 'Fridge', spices: 'Spices', recipes: 'Recipes' };
 const FALLBACK_PROMPT = 'Recognize the food ingredients from my photo. Output ONLY a strict JSON array with no markdown and no extra words. Each item has ONLY: name (Chinese or English food name), quantity (number), unit (like g, kg, ml, L, pcs, bag), location (one of chilled, frozen, ambient), shelf_days (integer days until expiry from today, estimate if unsure). Example: [{"name":"猪肉","quantity":500,"unit":"g","location":"chilled","shelf_days":4}]';
 
 const defaultManual = () => ({ name: '', loc: 'chilled', days: 4, qty: '1', unit: '', autoDays: false, autoUnit: false });
-const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manual: defaultManual(), catalog: [], prompt: FALLBACK_PROMPT };
+const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manual: defaultManual(), catalog: [], prompt: FALLBACK_PROMPT, spicePasteText: '', spicePreview: null, spicePrompt: '' };
 
 function toast(msg) {
   const el = $('#toast');
@@ -112,10 +113,14 @@ function kindSvg(kind) {
 function renderSpices() {
   const list = (S.data.spices || []).filter(s => s.enabled);
   if (list.length === 0) return `<div class="empty">空</div>`;
-  return `<div class="rows">${list.map(s => `
+  const groups = [
+    ['粉类', list.filter(s => s.kind === 'shaker')],
+    ['水类型', list.filter(s => s.kind !== 'shaker')]
+  ];
+  return groups.filter(g => g[1].length).map(([title, arr]) => `<div class="group">${title}<span class="count">${arr.length}</span></div><div class="rows">${arr.map(s => `
     <div class="row">
       <div class="row-main">
-        <button class="spice-name-btn" data-act="edit-spice" data-id="${s.id}">${esc(s.name_en)}${s.name_zh ? `<span class="zh-inline">${esc(s.name_zh)}</span>` : ''}</button>
+        <button class="spice-name-btn" data-act="edit-spice" data-id="${s.id}">${esc(s.name_en)}${s.name_zh && s.name_zh !== s.name_en ? `<span class="zh-inline">${esc(s.name_zh)}</span>` : ''}</button>
       </div>
       <div class="spice-right">
         <button class="kind-icon" data-act="toggle-kind" data-id="${s.id}" aria-label="kind">${kindSvg(s.kind)}</button>
@@ -124,7 +129,7 @@ function renderSpices() {
           <button class="${s.status === 'Out' ? 'active out' : ''}" data-act="spice-status" data-id="${s.id}" data-status="Out">无</button>
         </div>
       </div>
-    </div>`).join('')}</div>`;
+    </div>`).join('')}</div>`).join('');
 }
 
 function recipeCard(r, mode) {
@@ -339,20 +344,43 @@ function openEditItem(id) {
   openSheet('食材', html);
 }
 
-function openSpiceSheet() {
-  S.sheet = { type: 'spices' };
-  const list = S.data.spices || [];
-  const html = `<div class="spice-check-list">${list.map(s => `
-    <div class="row" style="padding:12px 0">
-      <label class="spice-label">
-        <input type="checkbox" ${s.enabled ? 'checked' : ''} data-spice-check="${s.id}" style="width:18px;height:18px;accent-color:#141414;flex-shrink:0">
-        <span>${esc(s.name_en)}${s.name_zh ? `<span class="zh-inline">${esc(s.name_zh)}</span>` : ''}</span>
-      </label>
-      <button class="btn-danger" style="padding:6px 2px;font-size:13px" data-act="del-spice" data-id="${s.id}">删除</button>
-    </div>`).join('')}</div>
-    <div class="grid2" style="margin-top:16px"><div class="field"><label>自定义</label><input id="sp-new" placeholder="English name"></div><div class="field"><label>中文名</label><input id="sp-zh" placeholder="可选"></div></div>
-    <div class="btn-row"><button class="primary-btn" data-act="add-custom-spice">确认</button></div>`;
-  openSheet('调料', html);
+function openSpiceSheet(mode = 'pick') {
+  S.sheet = { type: 'spices', mode };
+  const tabs = `<div class="sheet-tabs">
+    <button class="${mode === 'pick' ? 'active' : ''}" data-act="spice-mode" data-mode="pick">勾选</button>
+    <button class="${mode === 'paste' ? 'active' : ''}" data-act="spice-mode" data-mode="paste">粘贴导入</button>
+  </div>`;
+  let body = '';
+  if (mode === 'pick') {
+    const list = S.data.spices || [];
+    body = `<div class="grid2" style="margin-bottom:14px">
+        <div class="field" style="margin-bottom:0"><label>名字</label><input id="sp-new" autocomplete="off"></div>
+        <div class="field" style="margin-bottom:0"><label>&nbsp;</label><button class="ghost-btn" style="width:100%;padding:11px 8px" data-act="add-custom-spice">添加</button></div>
+      </div>
+      <div class="spice-check-list">${list.map(s => `
+      <div class="row" style="padding:11px 0">
+        <label class="spice-label">
+          <input type="checkbox" ${s.enabled ? 'checked' : ''} data-spice-check="${s.id}" style="width:18px;height:18px;accent-color:#141414;flex-shrink:0">
+          <span style="font-size:16px">${esc(s.name_en)}${s.name_zh && s.name_zh !== s.name_en ? `<span class="zh-inline">${esc(s.name_zh)}</span>` : ''}</span>
+        </label>
+        <button class="btn-danger" style="padding:6px 2px;font-size:13px" data-act="del-spice" data-id="${s.id}">删除</button>
+      </div>`).join('')}</div>`;
+  } else {
+    const prev = S.spicePreview;
+    body = `
+      <div class="btn-row" style="margin:0 0 12px"><button class="ghost-btn" style="flex:1" data-act="copy-spice-prompt">复制指令</button></div>
+      <div class="field"><label>JSON</label><textarea id="spice-paste-text">${esc(S.spicePasteText)}</textarea></div>
+      <div class="btn-row" style="margin-top:0"><button class="ghost-btn" style="flex:1" data-act="parse-spice-import">解析</button></div>
+      <div id="spice-import-preview">
+        ${prev ? (prev.length ? prev.map((it, i) => `
+          <div class="preview-item">
+            <input type="checkbox" checked data-spk-check="${i}">
+            <div class="kind-icon" style="height:24px">${kindSvg(it.kind)}</div>
+            <div class="preview-name"><div>${esc(it.name_zh || it.name_en)}</div>${it.name_zh && it.name_zh !== it.name_en ? `<div class="row-sub">${esc(it.name_en)}</div>` : ''}</div>
+          </div>`).join('') + `<div class="btn-row"><button class="primary-btn" data-act="confirm-spice-import">确认</button></div>` : '<div class="empty">未识别</div>') : ''}
+      </div>`;
+  }
+  openSheet('调料', tabs + body);
 }
 
 function openEditSpice(id) {
@@ -591,14 +619,58 @@ async function handleAct(act, el, e) {
     try { await api('/api/spices/' + id, 'PATCH', { kind: local.kind }); } catch (err) { toast(err.message); loadData(true); }
     return;
   }
-  if (act === 'add-spice') return openSpiceSheet();
+  if (act === 'add-spice') { S.spicePreview = null; return openSpiceSheet('pick'); }
   if (act === 'add-custom-spice') {
-    const name = $('#sp-new').value.trim();
+    const name = document.querySelector('#sp-new').value.trim();
     if (!name) return toast('填名字');
-    const r = await api('/api/spices', 'POST', { name_en: name, name_zh: ($('#sp-zh') && $('#sp-zh').value.trim()) || '' });
+    const r = await api('/api/spices', 'POST', { name_en: name });
     S.data = r.data;
     render();
-    openSpiceSheet();
+    openSpiceSheet('pick');
+    toast('已添加');
+    return;
+  }
+  if (act === 'spice-mode') {
+    const ta = document.querySelector('#spice-paste-text');
+    if (ta) S.spicePasteText = ta.value;
+    return openSpiceSheet(el.dataset.mode);
+  }
+  if (act === 'copy-spice-prompt') {
+    try {
+      const p = await api('/api/prompt');
+      S.spicePrompt = p.spicePrompt || S.spicePrompt || FALLBACK_SPICE_PROMPT;
+    } catch { S.spicePrompt = S.spicePrompt || FALLBACK_SPICE_PROMPT; }
+    try { await navigator.clipboard.writeText(S.spicePrompt); }
+    catch {
+      const ta = document.createElement('textarea');
+      ta.value = S.spicePrompt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    }
+    toast('已复制');
+    return;
+  }
+  if (act === 'parse-spice-import') {
+    const text = document.querySelector('#spice-paste-text').value;
+    S.spicePasteText = text;
+    try {
+      const r = await api('/api/import/parse', 'POST', { text, mode: 'spices' });
+      S.spicePreview = r.items || [];
+      openSpiceSheet('paste');
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  if (act === 'confirm-spice-import') {
+    const items = [];
+    document.querySelectorAll('[data-spk-check]').forEach(cb => {
+      if (cb.checked) items.push(S.spicePreview[Number(cb.dataset.spkCheck)]);
+    });
+    if (!items.length) { closeSheet(); return; }
+    const r = await api('/api/spices', 'POST', { items });
+    S.data = r.data;
+    S.spicePreview = null;
+    S.spicePasteText = '';
+    closeSheet();
+    render();
+    toast('已添加');
     return;
   }
   if (act === 'edit-spice') return openEditSpice(Number(el.dataset.id));
@@ -624,7 +696,7 @@ async function handleAct(act, el, e) {
     const r = await api('/api/spices/' + Number(el.dataset.id), 'DELETE');
     S.data = r.data;
     render();
-    if (wasManage) openSpiceSheet(); else closeSheet();
+    if (wasManage) openSpiceSheet(S.sheet && S.sheet.mode || 'pick'); else closeSheet();
     toast('已删除');
     return;
   }

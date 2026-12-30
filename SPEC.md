@@ -32,7 +32,7 @@
 - 操作：`+` 录入（手动或粘贴导入）、`吃掉`/划掉、修改数量
 
 ### 模块 B：家里调料
-- 预设中式常见调料（英文名为主），用户勾选启用
+- 预设与形态分组：内置 `server/spice-catalog.js`（157 种中式常用调料，`en`/`zh` 零重复，`kind` 分 `bottle` 水类型（液体及瓶装酱膏）/ `shaker` 粉类（干粉、香辛料与干香草粒），含别名 `matchSpice` 匹配）；服务启动幂等补齐预设，已存在的行（按 `lower(name_en)` 或 `name_zh`）绝不改动，新预设以 `enabled = 0` 入库不污染主列表；Spices 主界面按 `粉类` / `水类型` 分组显示（带 `.group` 标题和数量），点行内细线图标切换 `kind` 时自动移入另一组并持久化；英文名为主、中文内联，用户可勾选启用或单名字框添加自定义（后端自动补中文名与形态）
 - 状态 UI 改为两档极简切换 `有 / 无`（`.seg2` 80px 宽）：`有` 存 `OK`、`无` 存 `Out`，旧数据 `Low` 显示为 `有`；菜谱匹配仍按 `status !== 'Out'` 判定有货（`OK`/`Low` 均算有），不按克数管理
 - 形态字段 `kind`：`bottle`（瓶装液体）/ `shaker`（撒罐粉料），行内细线轮廓图标区分，点图标切换；中文紧跟英文名后，整体字号偏大
 - 删除与纠错：食材编辑弹层有 `删除`（与 `吃掉` 并列）；点 Spices 行内名称弹编辑层（可改英文名/中文名/形态 + `删除`），`+` 管理列表每行也有 `删除`；菜谱卡片操作区直接显示 `删除`，详情/编辑弹层也有 `删除`；所有 `删除` 均为原地二次确认（首次点变为 `确认删除` 3 秒有效）；后端 `PATCH /api/spices/:id` 支持改名（同步替换菜谱里的调料引用，重名返回 400）与 `DELETE /api/spices/:id`（删除并同步清掉菜谱中该调料引用）
@@ -54,6 +54,9 @@
 - 预留接口（供后续小爱音箱联动，本期只预留后端 API 路径并在 SPEC 记录）：
   - 查询快过期食材摘要接口（供语音 TTS 播报）
   - 触发按临期食材+调料生成推荐菜谱并写入推荐列表接口（语音触发后用户打开 App 即可看到）
+- 调料粘贴导入（与食材并列、互不混淆）：
+  - Spices 右上角 `+` 弹层分 `勾选` / `粘贴导入` 两个标签；`勾选` 顶部为自定义单名字输入 + `添加`（后端自动匹配中文名与 `kind`），下方为全量预设/自定义勾选列表（每行可二次确认 `删除`）
+  - `粘贴导入`：`复制指令` 调 `/api/prompt` 取 `spicePrompt`（输出 JSON 对象或数组 `{"name":"调料名"}`，中英文皆可，不含句号），粘贴后 `解析` 调 `POST /api/import/parse`（`{mode:'spices', text}`，先提取 JSON 并做 `matchSpice` 去重与 `kind` 补全，非 JSON 走 DeepSeek 兜底，无 Key 返回 400 `请粘贴 JSON`）→ 生成带粉类/水类型图标与勾选框的确认列表 → `确认` 批量调 `POST /api/spices`（现支持单对象、`items` 数组或裸数组，已存在行只启用不改 `kind`/`status`，新行自动写入 `name_en/name_zh/kind`）批量启用/入库
 - 已预留语音接口路径（需登录 Cookie 或 `Authorization: Bearer <SESSION_SECRET>`）：
   - `GET /api/voice/expiring`：返回 `{text, count, items}`，`text` 为 3 天内到期食材中文播报句
   - `POST /api/voice/generate`：触发 DeepSeek 生成并写入推荐列表，返回 `{text, count, ids}`（未配 Key 返回 503）
@@ -88,6 +91,7 @@
 - 调料 UI 迭代：中文移到英文名后小灰字内联、全局字号上调约 1-2px、新增 `kind`（bottle/shaker）细线 SVG 图标可点击切换并持久化（390px 实测零溢出零重叠）；临时截图脚本与浏览器已清理
 - 截图额外验证：服务器已装 Noto Sans CJK SC 字体供无头浏览器中文渲染；无头点击登录、模板粘贴解析入库、切标签、`生成` 无 Key 提示均通过，渲染文本零 `。` 零 JS 报错
 - 已实测通过：未登录 401、密码登录 HttpOnly 30 天 Cookie、JSON 围栏解析、批量入库、临期/过期排序、数量修改、吃掉删除、三组匹配（现在能做/只差一点点/优先清库存）、`Out` 调料不计入齐套、菜谱步骤去句号、无 Key 友好报错、语音接口 Bearer 鉴权与播报文案
+- 2026-12-30 调料分组与调料批量导入（已 push，SW v10）：新增 `server/spice-catalog.js`（157 项）与 `spicePrompt`；`POST /api/spices` 支持批量与自动匹配形态/中文名；`/api/import/parse` 支持 `mode:'spices'`；Spices 按 `粉类`/`水类型` 分组，`+` 弹层双标签。API 与严格 jsdom（捕获 `jsdomError`）实测分组渲染、粘贴解析 3 项确认导入、`toggle-kind` 跨组持久化全过，测试后用户原 9 个启用项（含用户自加的 `Maki`）的 `status`/`kind`/`enabled` 与启动前完全一致，临时依赖与脚本已删除
 - 2026-12-29 入库综合精简与清单上线（已 push）：
   - 修复 `kbShrinkSeen is not defined`：此前删声明时残留两行 `kbShrinkSeen` 读写（非严格模式写未声明变量挂全局、未赋值即读抛 ReferenceError），已彻底删除并 grep 确认零引用
   - 后端新增 `server/catalog.js`（392 项食材 + `matchFood`）与 `GET /api/catalog`；`IMPORT_PROMPT`、无 Key 提示文本、`/api/import/parse` 的 DeepSeek 兜底 system prompt、`app.js` 的 `FALLBACK_PROMPT` 全部改为新五字段 `name/quantity/unit/location/shelf_days`
