@@ -8,7 +8,7 @@ const TAB_LABEL = { fridge: 'Fridge', spices: 'Spices', recipes: 'Recipes' };
 const FALLBACK_PROMPT = 'Recognize the food ingredients from my photo. Output ONLY a strict JSON array with no markdown and no extra words. Each item has ONLY: name (Chinese or English food name), quantity (number), unit (like g, kg, ml, L, pcs, bag), location (one of chilled, frozen, ambient), shelf_days (integer days until expiry from today, estimate if unsure). Example: [{"name":"猪肉","quantity":500,"unit":"g","location":"chilled","shelf_days":4}]';
 
 const defaultManual = () => ({ name: '', loc: 'chilled', days: 4, qty: '1', unit: '', autoDays: false, autoUnit: false });
-const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manual: defaultManual(), catalog: [], prompt: FALLBACK_PROMPT, spicePasteText: '', spicePreview: null, spicePrompt: '' };
+const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manual: defaultManual(), catalog: [], prompt: FALLBACK_PROMPT, spicePasteText: '', spicePreview: null, spicePrompt: '', openDoor: null, ambientOpen: false, fridgeIntroDone: false };
 
 function toast(msg) {
   const el = $('#toast');
@@ -84,25 +84,58 @@ function render() {
   </div></nav>`;
 }
 
+function fridgeCompItems(arr) {
+  if (!arr.length) return `<div class="comp-empty">空</div>`;
+  return arr.map(i => `<div class="comp-item" data-act="edit-item" data-id="${i.id}">
+    <div class="ci-name">${esc(i.name_zh || i.name_en)}</div>
+    <div class="ci-right"><span class="ci-days ${i.days_left <= 3 ? 'warm' : ''}">${i.days_left}d</span></div>
+  </div>`).join('');
+}
+
+function fridgeDoorHtml(loc, label, arr, heightClass) {
+  const minD = arr.length ? Math.min(...arr.map(i => i.days_left)) : null;
+  return `<div class="compartment ${heightClass}">
+    <div class="comp-in">
+      <div class="comp-bar"><span>${label}</span><button data-act="fridge-door" data-loc="${loc}">关上</button></div>
+      ${fridgeCompItems(arr)}
+    </div>
+    <div class="door ${S.openDoor === loc ? 'open' : ''}" data-act="fridge-door" data-loc="${loc}" role="button" aria-label="${label}">
+      <div class="door-top"><span class="door-label">${label}</span>${minD !== null ? `<span class="door-min ${minD <= 3 ? 'warm' : ''}">${minD}d</span>` : ''}</div>
+      <div class="door-num">${arr.length}</div>
+      <div class="door-handle"></div>
+    </div>
+  </div>`;
+}
+
 function renderFridge() {
   const all = S.data.items || [];
   const expCount = all.filter(i => i.days_left <= 3).length;
-  const items = S.filter === 'all' ? all : all.filter(i => i.location === S.filter);
-  const filters = [['all', '全部'], ['chilled', '冷藏'], ['frozen', '冷冻'], ['ambient', '常温']];
+  const frozen = all.filter(i => i.location === 'frozen');
+  const chilled = all.filter(i => i.location === 'chilled');
+  const ambient = all.filter(i => i.location === 'ambient');
+  const intro = !S.fridgeIntroDone;
+  S.fridgeIntroDone = true;
   return `
-    <div class="filters">${filters.map(([k, v]) => `<button class="${S.filter === k ? 'active' : ''}" data-act="filter" data-f="${k}">${v}</button>`).join('')}</div>
     ${expCount > 0 ? `<div class="summary">${expCount} 样临期</div>` : ''}
-    ${items.length === 0 ? `<div class="empty">空</div>` : `<div class="rows">${items.map(i => `
-      <div class="row" data-act="edit-item" data-id="${i.id}">
-        <div class="row-main">
-          <div class="row-name">${esc(i.name_en)}</div>
-          <div class="row-sub">${[i.name_zh && i.name_zh !== i.name_en ? i.name_zh : '', LOC_LABEL[i.location] || ''].filter(Boolean).map(esc).join(' · ')}</div>
-        </div>
-        <div class="row-right">
-          <div class="days ${i.days_left <= 3 ? 'warm' : ''}">${i.days_left}d</div>
-          <div class="qty">${esc(fmtQty(i.quantity))}${i.unit ? ' ' + esc(i.unit) : ''}</div>
-        </div>
-      </div>`).join('')}</div>`}`;
+    <div class="fridge-stage ${intro ? 'fridge-intro' : ''}">
+      <div class="fridge-shell">
+        ${fridgeDoorHtml('frozen', '冷冻', frozen, 'comp-upper')}
+        <div class="comp-gap"></div>
+        ${fridgeDoorHtml('chilled', '冷藏', chilled, 'comp-lower')}
+      </div>
+    </div>
+    ${ambient.length ? `<div class="ambient-wrap">
+      <button class="ambient-toggle" data-act="ambient-toggle"><span>常温 · ${ambient.length}</span><span class="muted">${S.ambientOpen ? '−' : '+'}</span></button>
+      ${S.ambientOpen ? `<div class="rows ambient-rows">${ambient.map(i => `
+        <div class="row" data-act="edit-item" data-id="${i.id}">
+          <div class="row-main">
+            <div class="row-name">${esc(i.name_zh || i.name_en)}</div>
+          </div>
+          <div class="row-right">
+            <div class="days ${i.days_left <= 3 ? 'warm' : ''}">${i.days_left}d</div>
+          </div>
+        </div>`).join('')}</div>` : ''}
+    </div>` : ''}`;
 }
 
 function kindSvg(kind) {
@@ -471,10 +504,16 @@ function parseIngLine(text) {
 async function handleAct(act, el, e) {
   if (act === 'login') return doLogin();
   if (act === 'tab') { S.tab = el.dataset.tab; render(); return; }
-  if (act === 'filter') { S.filter = el.dataset.f; render(); return; }
+  if (act === 'fridge-door') {
+    const loc = el.dataset.loc;
+    S.openDoor = S.openDoor === loc ? null : loc;
+    document.querySelectorAll('.fridge-shell .door').forEach(d => d.classList.toggle('open', d.dataset.loc === S.openDoor));
+    return;
+  }
+  if (act === 'ambient-toggle') { S.ambientOpen = !S.ambientOpen; render(); return; }
   if (act === 'close-sheet') return closeSheet();
   if (act === 'backdrop') { if (e.target === el) closeSheet(); return; }
-  if (act === 'add-item') { S.manual = defaultManual(); S.importPreview = null; return openAddItem('manual'); }
+  if (act === 'add-item') { S.manual = defaultManual(); if (S.openDoor) { S.manual.loc = S.openDoor; S.manual.days = DEFAULT_SHELF[S.openDoor] || 4; } S.importPreview = null; return openAddItem('manual'); }
   if (act === 'add-item-mode') {
     saveManualForm();
     if (S.sheet && S.sheet.mode === 'paste') S.pasteText = ($('#paste-text') && $('#paste-text').value) || S.pasteText;
