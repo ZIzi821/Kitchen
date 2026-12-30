@@ -886,13 +886,11 @@ document.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') touchMode = false;
   else if (e.pointerType === 'touch') touchMode = true;
   if (!document.body.classList.contains('kb-open')) return;
-  const t = e.target;
-  const isInput = t && t.closest && t.closest('input, textarea, select') && !t.matches('input[type="checkbox"], input[type="button"], input[type="radio"]');
-  if (!isInput) {
+  const sheet = document.querySelector('.sheet');
+  if (!sheet || !sheet.contains(e.target)) {
     sheetTyping = false;
     typingEl = null;
     setTimeout(syncViewport, 30);
-    setTimeout(syncViewport, 200);
   }
 }, true);
 
@@ -912,10 +910,11 @@ document.addEventListener('focusin', e => {
 document.addEventListener('focusout', () => {
   if (!sheetTyping) return;
   setTimeout(() => {
+    if (!sheetTyping) return;
     const act = document.activeElement;
     const sheet = document.querySelector('.sheet');
-    const stillTyping = !!(act && sheet && sheet.contains(act) && act.matches('input, textarea, select') && act.type !== 'checkbox' && act.type !== 'button');
-    if (!stillTyping) { sheetTyping = false; typingEl = null; }
+    const stillInSheet = !!(act && sheet && sheet.contains(act) && act !== document.body);
+    if (!stillInSheet) { sheetTyping = false; typingEl = null; }
     syncViewport();
   }, 260);
 });
