@@ -182,3 +182,71 @@ body.kb-open .sheet { position: fixed; left: 0; right: 0; margin: 0 auto; border
   .fridge-intro { animation: none; }
   .door, .fridge-3d { transition: none; }
 }
+
+/* 3D kitchen overview & counter view */
+.k-tabs { display: flex; justify-content: center; gap: 26px; padding: 12px 0 4px; font-size: 14px; }
+.k-tabs button { padding: 4px 2px 6px; font-size: 14px; color: var(--muted); border-bottom: 1.5px solid transparent; }
+.k-tabs button.active { color: var(--fg); font-weight: 600; border-bottom-color: var(--fg); }
+.kitchen-viewport { position: relative; height: 352px; width: 100%; overflow: hidden; perspective: 1250px; margin-top: 2px; }
+.kitchen-world { position: absolute; left: 50%; top: 54%; width: 0; height: 0; transform-origin: 0 0; transform-style: preserve-3d; transform: rotateX(24deg) rotateY(-30deg) scale(0.76) translate3d(-121px, -205px, 0);  }
+@keyframes kitchenCamIn {
+  0% { transform: rotateX(30deg) rotateY(-42deg) scale(0.32) translate3d(-121px, -205px, 0); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: rotateX(24deg) rotateY(-30deg) scale(0.76) translate3d(-121px, -205px, 0); opacity: 1; }
+}
+.kf-face { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; overflow: hidden; }
+.kf-wall { background: #fafafb; border: none; }
+.kf-floor { background-color: #f6f6f8; background-image: repeating-linear-gradient(to right, #e7e7ec 0, #e7e7ec 1px, transparent 1px, transparent 52px), repeating-linear-gradient(to bottom, #e7e7ec 0, #e7e7ec 1px, transparent 1px, transparent 52px); border: none; }
+.kf-backsplash { background: #1b1b1e; }
+.kf-mat-white .f-front { background: #ffffff; border: 1px solid #d6d6dc; }
+.kf-mat-white .f-top { background: #f4f4f7; border: 1px solid #dcdce2; }
+.kf-mat-white .f-left { background: #efeff3; border: 1px solid #d6d6dc; }
+.kf-mat-white .f-right { background: #ececf1; border: 1px solid #d4d4da; }
+.kf-mat-white .f-back, .kf-mat-white .f-bottom { background: #f2f2f5; }
+.kf-mat-dark .f-front, .kf-mat-dark .f-top, .kf-mat-dark .f-left, .kf-mat-dark .f-right, .kf-mat-dark .f-back { background: #1b1b1f; border: 1px solid #101013; }
+.kf-mat-glass .f-top, .kf-mat-glass .f-front { background: #141417; }
+.kf-mat-sink .f-top { background: #4a4e55; border: 1.5px solid #787d86; }
+.kf-mat-steel .f-front { background: #d6d8dd; border: 1px solid #b6b8c0; }
+.kf-mat-steel .f-top { background: #e8eaee; }
+.kf-mat-steel .f-left { background: #c9cbd2; border: 1px solid #b5b7bf; }
+.kf-mat-steel .f-right { background: #c2c4cc; }
+.kf-mat-grey .f-front, .kf-mat-grey .f-top, .kf-mat-grey .f-left, .kf-mat-grey .f-right { background: #dedee4; border: 1px solid #c9c9d1; }
+.kf-mat-fridgefront .f-front { background: linear-gradient(100deg, #eceef2 0%, #d7dae0 100%); border: 1px solid #c2c5cd; border-radius: 3px; }
+.kf-mat-fridgefront .f-left, .kf-mat-fridgefront .f-right, .kf-mat-fridgefront .f-top { background: #c9ccd3; }
+.kf-mat-island .f-top { background: #232327; border: 1px solid #111114; }
+.kf-mat-island .f-front { background: #26262b; border: 1px solid #161619; }
+.kf-mat-island .f-left { background: #2d2d33; border: 1px solid #19191d; }
+.kf-mat-island .f-right { background: #202024; border: 1px solid #131316; }
+.kf-mat-islandtop .f-top { background: #17171a; border: 1px solid #0b0b0d; }
+.kf-mat-islandtop .f-front { background: #1d1d21; border: 1px solid #101013; }
+.kf-mat-islandtop .f-left { background: #222227; }
+.kf-mat-islandtop .f-right { background: #16161a; }
+.kf-door-txt { padding: 7px 9px; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: #3a3d44; }
+.kf-door-txt b { font-size: 17px; font-weight: 600; color: #1b1c20; line-height: 1.1; }
+.kf-door-txt i { font-style: normal; font-size: 10px; }
+.kf-door-txt .warm { color: var(--warm); }
+.kf-island-tag { color: #ffffff; font-size: 13px; letter-spacing: 0.5px; padding: 12px 14px; display: inline-block; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.28); border-radius: 5px; margin: 14px 0 0 14px; }
+.kf-island-front { color: #d8d8de; font-size: 11px; padding: 6px 12px; }
+.kitchen-world.kitchen-cam-intro { animation: kitchenCamIn 1.2s cubic-bezier(.16,.84,.32,1) both; }
+.kf-cord { background: #2a2a2e; }
+.kf-shade { background: #202024; clip-path: polygon(28% 0, 72% 0, 100% 100%, 0 100%); }
+.kf-mat-white[data-act], .kf-mat-dark[data-act], .kf-mat-island[data-act], .kf-mat-islandtop[data-act], .kf-mat-fridgefront[data-act] { cursor: pointer; }
+.k-foot-hint { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 0 0 8px; font-size: 12px; }
+.k-foot-hint button { font-size: 12px; color: var(--muted); }
+
+/* Countertop (常温食材在黑色台面上) */
+.counter-scene { padding: 24px 0 16px; perspective: 1000px; }
+.counter-board { width: min(90vw, 348px); margin: 0 auto; background: #1b1b1f; border: 1.5px solid #0d0d10; border-radius: 14px; padding: 16px 14px 18px; transform: rotateX(24deg); transform-origin: center 75%; position: relative; }
+.counter-board::after { content: ''; position: absolute; left: -1.5px; right: -1.5px; bottom: -11px; height: 10px; background: #111114; border-radius: 0 0 12px 12px; border: 1px solid #08080a; border-top: none; }
+.counter-board-head { display: flex; justify-content: space-between; align-items: baseline; color: #ffffff; font-size: 14px; font-weight: 500; padding: 2px 4px 12px; border-bottom: 1px solid #34343b; margin-bottom: 12px; }
+.counter-board-head span { font-size: 13px; color: #b5b5be; font-weight: 400; }
+.counter-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; }
+.counter-item { background: #ffffff; border-radius: 9px; padding: 11px 11px 10px; cursor: pointer; min-width: 0; }
+.counter-item-name { font-size: 15.5px; font-weight: 600; color: var(--fg); word-break: break-word; }
+.counter-item-meta { display: flex; justify-content: space-between; align-items: baseline; margin-top: 7px; font-size: 12px; color: var(--muted); }
+.counter-item-meta b { font-size: 14px; color: var(--fg); font-variant-numeric: tabular-nums; }
+.counter-item-meta b.warm { color: var(--warm); }
+.counter-empty { text-align: center; color: #a0a0aa; font-size: 15px; padding: 56px 0; }
+@media (prefers-reduced-motion: reduce) {
+  .kitchen-world { animation: none; }
+}

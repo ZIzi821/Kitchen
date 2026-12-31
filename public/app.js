@@ -8,7 +8,7 @@ const TAB_LABEL = { fridge: 'Fridge', spices: 'Spices', recipes: 'Recipes' };
 const FALLBACK_PROMPT = 'Recognize the food ingredients from my photo. Output ONLY a strict JSON array with no markdown and no extra words. Each item has ONLY: name (Chinese or English food name), quantity (number), unit (like g, kg, ml, L, pcs, bag), location (one of chilled, frozen, ambient), shelf_days (integer days until expiry from today, estimate if unsure). Example: [{"name":"猪肉","quantity":500,"unit":"g","location":"chilled","shelf_days":4}]';
 
 const defaultManual = () => ({ name: '', loc: 'chilled', days: 4, qty: '1', unit: '', autoDays: false, autoUnit: false });
-const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manual: defaultManual(), catalog: [], prompt: FALLBACK_PROMPT, spicePasteText: '', spicePreview: null, spicePrompt: '', openDoor: null, ambientOpen: false, fridgeIntroDone: false };
+const S = { user: false, tab: 'fridge', filter: 'all', data: null, loading: false, genBusy: false, sheet: null, importPreview: null, pasteText: '', manual: defaultManual(), catalog: [], prompt: FALLBACK_PROMPT, spicePasteText: '', spicePreview: null, spicePrompt: '', openDoor: null, kitchenView: 'all', fridgeIntroDone: false };
 
 function toast(msg) {
   const el = $('#toast');
@@ -84,32 +84,76 @@ function render() {
   </div></nav>`;
 }
 
-function fridgeCompItems(arr) {
-  if (!arr.length) return `<div class="comp-empty">空</div>`;
-  return arr.map(i => `<div class="comp-item" data-act="edit-item" data-id="${i.id}">
-    <div class="ci-name">${esc(i.name_zh || i.name_en)}</div>
-    <div class="ci-right"><span class="ci-days ${i.days_left <= 3 ? 'warm' : ''}">${i.days_left}d</span></div>
-  </div>`).join('');
+function kCross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+function kMat(O, U, V) {
+  const N = kCross(U, V);
+  const m = [U[0],U[1],U[2],0, V[0],V[1],V[2],0, N[0],N[1],N[2],0, O[0],O[1],O[2],1];
+  return 'matrix3d(' + m.map(n => Math.round(n * 10000) / 10000).join(',') + ')';
 }
-
+function kFace(O, U, V, w, h, cls, inner, act, v) {
+  const data = act ? ' data-act="' + act + '" data-v="' + (v || '') + '"' : '';
+  return '<div class="kf-face ' + cls + '" style="width:' + w + 'px;height:' + h + 'px;transform:' + kMat(O, U, V) + '"' + data + '>' + (inner || '') + '</div>';
+}
+function kBox(x, y, z, w, h, d, mat, o = {}) {
+  const cls = 'kf-mat-' + mat;
+  const act = o.act || '', v = o.v || '';
+  return [
+    kFace([x, y, z+d], [1,0,0], [0,1,0], w, h, cls + ' f-front', o.frontHtml || '', act, v),
+    kFace([x+w, y, z], [-1,0,0], [0,1,0], w, h, cls + ' f-back', '', act, v),
+    kFace([x, y, z], [0,0,1], [0,1,0], d, h, cls + ' f-left', '', act, v),
+    kFace([x+w, y, z+d], [0,0,-1], [0,1,0], d, h, cls + ' f-right', '', act, v),
+    kFace([x, y, z], [1,0,0], [0,0,1], w, d, cls + ' f-top', o.topHtml || '', act, v),
+    kFace([x, y+h, z+d], [1,0,0], [0,0,-1], w, d, cls + ' f-bottom', '', act, v)
+  ].join('');
+}
+function kitchenOverviewHtml(frozen, chilled, ambient, intro) {
+  const fMin = frozen.length ? Math.min(...frozen.map(i => i.days_left)) : null;
+  const cMin = chilled.length ? Math.min(...chilled.map(i => i.days_left)) : null;
+  const out = [];
+  out.push(kFace([-120, -335, -6], [1,0,0], [0,1,0], 560, 336, 'kf-wall'));
+  out.push(kFace([-120, 0.5, -40], [1,0,0], [0,0,1], 560, 460, 'kf-floor'));
+  out.push(kBox(-58, -272, 0, 58, 272, 54, 'white'));
+  out.push(kBox(-50, -228, 54, 42, 56, 2, 'steel'));
+  out.push(kBox(-44, -216, 56, 30, 38, 1, 'dark'));
+  for (let i = 0; i < 4; i++) out.push(kBox(-6, -250 + i * 28, 0, 30, 2, 26, 'grey'));
+  for (let i = 0; i < 4; i++) out.push(kBox(2 + i * 64, -108, 1, 61, 106, 50, 'white'));
+  out.push(kBox(-4, -116, -2, 270, 7, 60, 'dark'));
+  out.push(kFace([24, -184, -3], [1,0,0], [0,1,0], 234, 67, 'kf-backsplash'));
+  for (let i = 0; i < 5; i++) out.push(kBox(26 + i * 47, -250, 0, 45, 65, 30, 'white'));
+  out.push(kBox(30, -117.2, 10, 54, 1.2, 36, 'glass'));
+  out.push(kBox(144, -117.2, 10, 52, 1.2, 36, 'sink'));
+  out.push(kBox(168, -140, 6, 4, 23, 4, 'steel'));
+  out.push(kBox(164, -140, 6, 12, 4, 4, 'steel'));
+  out.push(kBox(260, -108, 57, 56, 106, 92, 'white'));
+  out.push(kBox(258, -116, 57, 60, 7, 96, 'dark'));
+  out.push(kBox(276, -156, 76, 28, 40, 28, 'white'));
+  out.push(kBox(282, -140, 104, 16, 12, 1, 'grey'));
+  out.push(kBox(330, -238, 0, 78, 238, 62, 'steel'));
+  const fIn = '<div class="kf-door-txt"><span>冷冻</span><b>' + frozen.length + '</b>' + (fMin !== null && fMin <= 3 ? '<i class="warm">' + fMin + 'd</i>' : '') + '</div>';
+  const cIn = '<div class="kf-door-txt"><span>冷藏</span><b>' + chilled.length + '</b>' + (cMin !== null && cMin <= 3 ? '<i class="warm">' + cMin + 'd</i>' : '') + '</div>';
+  out.push(kBox(333, -236, 62, 72, 80, 3, 'fridgefront', { frontHtml: fIn, act: 'kv', v: 'fridge' }));
+  out.push(kBox(333, -151, 62, 72, 148, 3, 'fridgefront', { frontHtml: cIn, act: 'kv', v: 'fridge' }));
+  out.push(kBox(397, -224, 65, 3, 52, 3, 'dark', { act: 'kv', v: 'fridge' }));
+  out.push(kBox(397, -142, 65, 3, 88, 3, 'dark', { act: 'kv', v: 'fridge' }));
+  out.push(kBox(422, -190, 0, 44, 190, 40, 'grey'));
+  for (let i = 1; i <= 3; i++) out.push(kBox(424, -190 + i * 44, 40, 40, 3, 26, 'white'));
+  out.push(kBox(152, -96, 190, 216, 96, 96, 'island', { act: 'kv', v: 'island' }));
+  out.push(kBox(146, -104, 184, 228, 8, 108, 'islandtop', { topHtml: '<div class="kf-island-tag">台面 · ' + ambient.length + '</div>', frontHtml: '<div class="kf-island-front">常温 ' + ambient.length + '</div>', act: 'kv', v: 'island' }));
+  for (const lx of [196, 308]) {
+    out.push(kFace([lx, -376, 238], [0,0,1], [0,1,0], 1, 122, 'kf-cord'));
+    out.push(kFace([lx - 16, -260, 239], [1,0,0], [0,1,0], 32, 24, 'kf-shade'));
+  }
+  return '<div class="kitchen-viewport"><div class="kitchen-world' + (intro ? ' kitchen-cam-intro' : '') + '">' + out.join('') + '</div></div>' +
+    '<div class="k-foot-hint"><button class="muted" data-act="kv" data-v="fridge">冰箱 ' + (frozen.length + chilled.length) + '</button><span class="muted">·</span><button class="muted" data-act="kv" data-v="island">台面 ' + ambient.length + '</button></div>';
+}
+function fridgeCompItems(arr) {
+  if (!arr.length) return '<div class="comp-empty">空</div>';
+  return arr.map(i => '<div class="comp-item" data-act="edit-item" data-id="' + i.id + '"><div class="ci-name">' + esc(i.name_zh || i.name_en) + '</div><div class="ci-right"><span class="ci-days ' + (i.days_left <= 3 ? 'warm' : '') + '">' + i.days_left + 'd</span></div></div>').join('');
+}
 function fridgeDoorHtml(loc, label, arr, heightClass) {
   const minD = arr.length ? Math.min(...arr.map(i => i.days_left)) : null;
-  return `<div class="compartment ${heightClass}">
-    <div class="comp-in">
-      <div class="comp-bar"><span>${label}</span><button data-act="fridge-door" data-loc="${loc}">关上</button></div>
-      ${fridgeCompItems(arr)}
-    </div>
-    <div class="door ${S.openDoor === loc ? 'open' : ''}" data-act="fridge-door" data-loc="${loc}" role="button" aria-label="${label}">
-      <div class="door-front">
-        <div class="door-top"><span class="door-label">${label}</span>${minD !== null ? `<span class="door-min ${minD <= 3 ? 'warm' : ''}">${minD}d</span>` : ''}</div>
-        <div class="door-num">${arr.length}</div>
-        <div class="door-handle"></div>
-      </div>
-      <div class="door-back"><div class="door-rack"></div><div class="door-rack"></div><div class="door-rack"></div></div>
-    </div>
-  </div>`;
+  return '<div class="compartment ' + heightClass + '"><div class="comp-in"><div class="comp-bar"><span>' + label + '</span><button data-act="fridge-door" data-loc="' + loc + '">关上</button></div>' + fridgeCompItems(arr) + '</div><div class="door ' + (S.openDoor === loc ? 'open' : '') + '" data-act="fridge-door" data-loc="' + loc + '" role="button" aria-label="' + label + '"><div class="door-front"><div class="door-top"><span class="door-label">' + label + '</span>' + (minD !== null ? '<span class="door-min ' + (minD <= 3 ? 'warm' : '') + '">' + minD + 'd</span>' : '') + '</div><div class="door-num">' + arr.length + '</div><div class="door-handle"></div></div><div class="door-back"><div class="door-rack"></div><div class="door-rack"></div><div class="door-rack"></div></div></div></div>';
 }
-
 function renderFridge() {
   const all = S.data.items || [];
   const expCount = all.filter(i => i.days_left <= 3).length;
@@ -118,35 +162,16 @@ function renderFridge() {
   const ambient = all.filter(i => i.location === 'ambient');
   const intro = !S.fridgeIntroDone;
   S.fridgeIntroDone = true;
-  return `
-    ${expCount > 0 ? `<div class="summary">${expCount} 样临期</div>` : ''}
-    <div class="fridge-stage ${intro ? 'fridge-intro' : ''}">
-      <div class="fridge-scene">
-        <div class="fridge-3d ${S.openDoor ? 'focused' : ''}">
-          <div class="cab-face cab-top"></div>
-          <div class="cab-face cab-left"></div>
-          <div class="cab-face cab-right"></div>
-          <div class="cab-face cab-bottom"></div>
-          <div class="cab-back"></div>
-          <div class="comp-mid-bar"></div>
-          ${fridgeDoorHtml('frozen', '冷冻', frozen, 'comp-upper')}
-          ${fridgeDoorHtml('chilled', '冷藏', chilled, 'comp-lower')}
-        </div>
-        <div class="fridge-floor"></div>
-      </div>
-    </div>
-    ${ambient.length ? `<div class="ambient-wrap">
-      <button class="ambient-toggle" data-act="ambient-toggle"><span>常温 · ${ambient.length}</span><span class="muted">${S.ambientOpen ? '−' : '+'}</span></button>
-      ${S.ambientOpen ? `<div class="rows ambient-rows">${ambient.map(i => `
-        <div class="row" data-act="edit-item" data-id="${i.id}">
-          <div class="row-main">
-            <div class="row-name">${esc(i.name_zh || i.name_en)}</div>
-          </div>
-          <div class="row-right">
-            <div class="days ${i.days_left <= 3 ? 'warm' : ''}">${i.days_left}d</div>
-          </div>
-        </div>`).join('')}</div>` : ''}
-    </div>` : ''}`;
+  const kv = S.kitchenView || 'all';
+  const tabs = '<div class="k-tabs"><button class="' + (kv === 'all' ? 'active' : '') + '" data-act="kv" data-v="all">全景</button><button class="' + (kv === 'fridge' ? 'active' : '') + '" data-act="kv" data-v="fridge">冰箱</button><button class="' + (kv === 'island' ? 'active' : '') + '" data-act="kv" data-v="island">台面</button></div>';
+  let body = '';
+  if (kv === 'all') body = kitchenOverviewHtml(frozen, chilled, ambient, intro);
+  else if (kv === 'fridge') {
+    body = '<div class="fridge-stage"><div class="fridge-scene"><div class="fridge-3d ' + (S.openDoor ? 'focused' : '') + '"><div class="cab-face cab-top"></div><div class="cab-face cab-left"></div><div class="cab-face cab-right"></div><div class="cab-face cab-bottom"></div><div class="cab-back"></div><div class="comp-mid-bar"></div>' + fridgeDoorHtml('frozen', '冷冻', frozen, 'comp-upper') + fridgeDoorHtml('chilled', '冷藏', chilled, 'comp-lower') + '</div><div class="fridge-floor"></div></div></div>';
+  } else {
+    body = '<div class="counter-scene"><div class="counter-board"><div class="counter-board-head">台面<span>' + ambient.length + '</span></div>' + (ambient.length ? '<div class="counter-grid">' + ambient.map(i => '<div class="counter-item" data-act="edit-item" data-id="' + i.id + '"><div class="counter-item-name">' + esc(i.name_zh || i.name_en) + '</div><div class="counter-item-meta"><span>' + esc(fmtQty(i.quantity)) + (i.unit ? ' ' + esc(i.unit) : '') + '</span><b class="' + (i.days_left <= 3 ? 'warm' : '') + '">' + i.days_left + 'd</b></div></div>').join('') + '</div>' : '<div class="counter-empty">空</div>') + '</div></div>';
+  }
+  return tabs + (expCount > 0 ? '<div class="summary">' + expCount + ' 样临期</div>' : '') + body;
 }
 
 function kindSvg(kind) {
@@ -523,10 +548,10 @@ async function handleAct(act, el, e) {
     if (cab) cab.classList.toggle('focused', !!S.openDoor);
     return;
   }
-  if (act === 'ambient-toggle') { S.ambientOpen = !S.ambientOpen; render(); return; }
+  if (act === 'kv') { S.kitchenView = el.dataset.v || 'all'; render(); return; }
   if (act === 'close-sheet') return closeSheet();
   if (act === 'backdrop') { if (e.target === el) closeSheet(); return; }
-  if (act === 'add-item') { S.manual = defaultManual(); if (S.openDoor) { S.manual.loc = S.openDoor; S.manual.days = DEFAULT_SHELF[S.openDoor] || 4; } S.importPreview = null; return openAddItem('manual'); }
+  if (act === 'add-item') { S.manual = defaultManual(); if (S.kitchenView === 'island') { S.manual.loc = 'ambient'; S.manual.days = DEFAULT_SHELF.ambient || 14; } else if (S.openDoor) { S.manual.loc = S.openDoor; S.manual.days = DEFAULT_SHELF[S.openDoor] || 4; } S.importPreview = null; return openAddItem('manual'); }
   if (act === 'add-item-mode') {
     saveManualForm();
     if (S.sheet && S.sheet.mode === 'paste') S.pasteText = ($('#paste-text') && $('#paste-text').value) || S.pasteText;
