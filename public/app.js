@@ -84,68 +84,129 @@ function render() {
   </div></nav>`;
 }
 
-function kCross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
-function kMat(O, U, V) {
-  const N = kCross(U, V);
-  const m = [U[0],U[1],U[2],0, V[0],V[1],V[2],0, N[0],N[1],N[2],0, O[0],O[1],O[2],1];
-  return 'matrix3d(' + m.map(n => Math.round(n * 10000) / 10000).join(',') + ')';
+let isoBox2D = null;
+function isoP(x, yUp, z) {
+  const p = [(x - z) * 0.866, (x + z) * 0.38 - yUp];
+  if (isoBox2D) {
+    isoBox2D.minX = Math.min(isoBox2D.minX, p[0]);
+    isoBox2D.maxX = Math.max(isoBox2D.maxX, p[0]);
+    isoBox2D.minY = Math.min(isoBox2D.minY, p[1]);
+    isoBox2D.maxY = Math.max(isoBox2D.maxY, p[1]);
+  }
+  return p;
 }
-function kFace(O, U, V, w, h, cls, inner, act, v) {
-  const data = act ? ' data-act="' + act + '" data-v="' + (v || '') + '"' : '';
-  return '<div class="kf-face ' + cls + '" style="width:' + w + 'px;height:' + h + 'px;transform:' + kMat(O, U, V) + '"' + data + '>' + (inner || '') + '</div>';
+function ptsStr(pts) {
+  return pts.map(p => (Math.round(p[0]*10)/10) + ',' + (Math.round(p[1]*10)/10)).join(' ');
 }
-function kBox(x, y, z, w, h, d, mat, o = {}) {
-  const cls = 'kf-mat-' + mat;
-  const act = o.act || '', v = o.v || '';
-  return [
-    kFace([x, y, z+d], [1,0,0], [0,1,0], w, h, cls + ' f-front', o.frontHtml || '', act, v),
-    kFace([x+w, y, z], [-1,0,0], [0,1,0], w, h, cls + ' f-back', '', act, v),
-    kFace([x, y, z], [0,0,1], [0,1,0], d, h, cls + ' f-left', '', act, v),
-    kFace([x+w, y, z+d], [0,0,-1], [0,1,0], d, h, cls + ' f-right', '', act, v),
-    kFace([x, y, z], [1,0,0], [0,0,1], w, d, cls + ' f-top', o.topHtml || '', act, v),
-    kFace([x, y+h, z+d], [1,0,0], [0,0,-1], w, d, cls + ' f-bottom', '', act, v)
-  ].join('');
+function isoBox(x, yUp, w, h, z, d, fill) {
+  // fill: {top, left, right, stroke}
+  const y0 = yUp, y1 = yUp + h;
+  const top = [[x,y1,z],[x+w,y1,z],[x+w,y1,z+d],[x,y1,z+d]].map(p => isoP(p[0],p[1],p[2]));
+  const rf = [[x+w,y0,z],[x+w,y1,z],[x+w,y1,z+d],[x+w,y0,z+d]].map(p => isoP(p[0],p[1],p[2]));
+  const ff = [[x,y0,z+d],[x,y1,z+d],[x+w,y1,z+d],[x+w,y0,z+d]].map(p => isoP(p[0],p[1],p[2]));
+  const st = fill.stroke || 'none';
+  const sw = fill.strokeWidth || 1;
+  const common = 'stroke="' + st + '" stroke-width="' + sw + '" stroke-linejoin="round"';
+  return '<polygon points="' + ptsStr(rf) + '" fill="' + fill.right + '" ' + common + '/>' +
+         '<polygon points="' + ptsStr(ff) + '" fill="' + fill.left + '" ' + common + '/>' +
+         '<polygon points="' + ptsStr(top) + '" fill="' + fill.top + '" ' + common + '/>';
 }
 function kitchenOverviewHtml(frozen, chilled, ambient, intro) {
-  const fMin = frozen.length ? Math.min(...frozen.map(i => i.days_left)) : null;
-  const cMin = chilled.length ? Math.min(...chilled.map(i => i.days_left)) : null;
-  const out = [];
-  out.push(kFace([-120, -335, -6], [1,0,0], [0,1,0], 560, 336, 'kf-wall'));
-  out.push(kFace([-120, 0.5, -40], [1,0,0], [0,0,1], 560, 460, 'kf-floor'));
-  out.push(kBox(-58, -272, 0, 58, 272, 54, 'white'));
-  out.push(kBox(-50, -228, 54, 42, 56, 2, 'steel'));
-  out.push(kBox(-44, -216, 56, 30, 38, 1, 'dark'));
-  for (let i = 0; i < 4; i++) out.push(kBox(-6, -250 + i * 28, 0, 30, 2, 26, 'grey'));
-  for (let i = 0; i < 4; i++) out.push(kBox(2 + i * 64, -108, 1, 61, 106, 50, 'white'));
-  out.push(kBox(-4, -116, -2, 270, 7, 60, 'dark'));
-  out.push(kFace([24, -184, -3], [1,0,0], [0,1,0], 234, 67, 'kf-backsplash'));
-  for (let i = 0; i < 5; i++) out.push(kBox(26 + i * 47, -250, 0, 45, 65, 30, 'white'));
-  out.push(kBox(30, -117.2, 10, 54, 1.2, 36, 'glass'));
-  out.push(kBox(144, -117.2, 10, 52, 1.2, 36, 'sink'));
-  out.push(kBox(168, -140, 6, 4, 23, 4, 'steel'));
-  out.push(kBox(164, -140, 6, 12, 4, 4, 'steel'));
-  out.push(kBox(260, -108, 57, 56, 106, 92, 'white'));
-  out.push(kBox(258, -116, 57, 60, 7, 96, 'dark'));
-  out.push(kBox(276, -156, 76, 28, 40, 28, 'white'));
-  out.push(kBox(282, -140, 104, 16, 12, 1, 'grey'));
-  out.push(kBox(330, -238, 0, 78, 238, 62, 'steel'));
-  const fIn = '<div class="kf-door-txt"><span>冷冻</span><b>' + frozen.length + '</b>' + (fMin !== null && fMin <= 3 ? '<i class="warm">' + fMin + 'd</i>' : '') + '</div>';
-  const cIn = '<div class="kf-door-txt"><span>冷藏</span><b>' + chilled.length + '</b>' + (cMin !== null && cMin <= 3 ? '<i class="warm">' + cMin + 'd</i>' : '') + '</div>';
-  out.push(kBox(333, -236, 62, 72, 80, 3, 'fridgefront', { frontHtml: fIn, act: 'kv', v: 'fridge' }));
-  out.push(kBox(333, -151, 62, 72, 148, 3, 'fridgefront', { frontHtml: cIn, act: 'kv', v: 'fridge' }));
-  out.push(kBox(397, -224, 65, 3, 52, 3, 'dark', { act: 'kv', v: 'fridge' }));
-  out.push(kBox(397, -142, 65, 3, 88, 3, 'dark', { act: 'kv', v: 'fridge' }));
-  out.push(kBox(422, -190, 0, 44, 190, 40, 'grey'));
-  for (let i = 1; i <= 3; i++) out.push(kBox(424, -190 + i * 44, 40, 40, 3, 26, 'white'));
-  out.push(kBox(152, -96, 190, 216, 96, 96, 'island', { act: 'kv', v: 'island' }));
-  out.push(kBox(146, -104, 184, 228, 8, 108, 'islandtop', { topHtml: '<div class="kf-island-tag">台面 · ' + ambient.length + '</div>', frontHtml: '<div class="kf-island-front">常温 ' + ambient.length + '</div>', act: 'kv', v: 'island' }));
-  for (const lx of [196, 308]) {
-    out.push(kFace([lx, -376, 238], [0,0,1], [0,1,0], 1, 122, 'kf-cord'));
-    out.push(kFace([lx - 16, -260, 239], [1,0,0], [0,1,0], 32, 24, 'kf-shade'));
+  isoBox2D = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+  const W = { top:'#f4f5f8', left:'#ffffff', right:'#e3e7ee', stroke:'#c2c7d1' };
+  const CAR = { top:'#d5dae4', left:'#cfd4de', right:'#c4cad6', stroke:'#b6bcc8' };
+  const DARK = { top:'#242429', left:'#1c1c20', right:'#151518', stroke:'#101013' };
+  const STEEL = { top:'#dde0e7', left:'#c5cad4', right:'#b4bbc8', stroke:'#aeb5c2' };
+  const FDOOR = { top:'#eef0f5', left:'#eceff5', right:'#d8dde6', stroke:'#b4bac6' };
+  const ISL = { top:'#222227', left:'#2a2a30', right:'#1e1e23', stroke:'#131316' };
+  const ISLT = { top:'#18181c', left:'#1e1e23', right:'#151519', stroke:'#0d0d10' };
+  const boxes = [];
+  const add = (x, yUp, w, h, z, d, fill, layer = 0, tag = '') => boxes.push({ depth: (x + w/2) + (z + d/2) + layer, x, yUp, w, h, z, d, fill, tag });
+  // Left tall oven tower (leftmost 台子/柜)
+  add(-186, 0, 52, 266, 0, 52, W);
+  add(-180, 138, 40, 56, 52, 2, STEEL, 0.2);
+  add(-176, 148, 32, 36, 54, 1, DARK, 0.3);
+  add(-176, 186, 32, 2, 54, 2, DARK, 0.4);
+  // Left counter next to oven (另一个台子) + corner turn (拐角)
+  add(-130, 0, 96, 104, 0, 52, W);
+  add(-132, 104, 102, 8, -3, 59, DARK, 1);
+  // L corner along z on left side going forward (拐角 turning)
+  add(-130, 0, 50, 104, 56, 74, W);
+  add(-132, 104, 54, 8, 56, 78, DARK, 1.1);
+  // Back run continuing right from corner (water area 水池)
+  add(-28, 0, 112, 104, 0, 52, W);
+  add(-30, 104, 116, 8, -3, 59, DARK, 1.2);
+  // Upper white cabinets along back wall from above left counter to sink
+  for (let i = 0; i < 4; i++) add(-78 + i*50, 180, 47, 64, 0, 28, W);
+  // Black backsplash
+  add(-28, 113, 112, 65, -1, 2, DARK);
+  // Sink on counter above back run (水池)
+  add(8, 112.3, 52, 1, 8, 36, { top:'#5b606a', left:'#5b606a', right:'#5b606a', stroke:'#8f96a3' }, 2);
+  // Faucet (vertical line via thin box + spout)
+  add(30, 112, 4, 28, 4, 4, STEEL, 3);
+  add(22, 134, 12, 4, 4, 4, STEEL, 3.1);
+  // Stove glass on left counter
+  add(-114, 112.3, 52, 1, 10, 34, { top:'#141417', left:'#141417', right:'#141417', stroke:'#3a3a40' }, 2);
+  // Fridge to the right of sink (右边是冰箱)
+  add(94, 0, 74, 234, 0, 62, STEEL);
+  add(96, 152, 70, 80, 62, 3, FDOOR, 0.5, 'frozen');
+  add(96, 2, 70, 146, 62, 3, FDOOR, 0.5, 'chilled');
+  add(159, 166, 3, 48, 65, 2, DARK, 0.8);
+  add(159, 20, 3, 84, 65, 2, DARK, 0.8);
+  // Black island counter in front-right (前景黑色台子)
+  add(58, 0, 186, 96, 124, 94, ISL, 5, 'islandBody');
+  add(52, 96, 198, 8, 118, 106, ISLT, 5.2, 'islandTop');
+  // Sort back to front by depth (painter's algorithm, pure vector)
+  boxes.sort((a, b) => a.depth - b.depth);
+  let inner = '';
+  for (const b of boxes) {
+    if (b.tag === 'islandTop') {
+      // Keep island top on island (draw within island group order)
+    }
   }
-  return '<div class="kitchen-viewport"><div class="kitchen-world' + (intro ? ' kitchen-cam-intro' : '') + '">' + out.join('') + '</div></div>' +
-    '<div class="k-foot-hint"><button class="muted" data-act="kv" data-v="fridge">冰箱 ' + (frozen.length + chilled.length) + '</button><span class="muted">·</span><button class="muted" data-act="kv" data-v="island">台面 ' + ambient.length + '</button></div>';
+  // Build groups per click target: overview order with island group on top of back stuff
+  const drawBox = b => isoBox(b.x, b.yUp, b.w, b.h, b.z, b.d, b.fill);
+  const fridgeBoxes = boxes.filter(b => b.x >= 94 && b.x < 170 && b.z < 70);
+  const islandBoxes = boxes.filter(b => b.x >= 50 && b.x < 260 && b.z >= 115);
+  const others = boxes.filter(b => !fridgeBoxes.includes(b) && !islandBoxes.includes(b));
+  // Simpler: draw non-island others sorted, fridge sorted, then island group last (front-most foreground object)
+  inner += others.map(drawBox).join('');
+  inner += '<g data-act="kv" data-v="fridge" style="cursor:pointer">' + fridgeBoxes.map(drawBox).join('') + '</g>';
+  inner += '<g data-act="kv" data-v="island" style="cursor:pointer">' + islandBoxes.map(drawBox).join('') + '</g>';
+  // Fridge door labels drawn with affine matrix on z=65 plane (front of fridge)
+  const fTopL = isoP(100, 218, 65.5), cTopL = isoP(100, 134, 65.5);
+  const txtMat = (p) => 'matrix(0.866,0.38,0,1,' + p[0].toFixed(1) + ',' + p[1].toFixed(1) + ')';
+  inner += '<g pointer-events="none">' +
+    '<text transform="' + txtMat(fTopL) + '" font-size="13" fill="#4a505c">冷冻</text>' +
+    '<text transform="' + txtMat([fTopL[0], fTopL[1] + 22]) + '" font-size="22" font-weight="600" fill="#1b1c20">' + frozen.length + '</text>' +
+    '<text transform="' + txtMat(cTopL) + '" font-size="13" fill="#4a505c">冷藏</text>' +
+    '<text transform="' + txtMat([cTopL[0], cTopL[1] + 22]) + '" font-size="22" font-weight="600" fill="#1b1c20">' + chilled.length + '</text></g>';
+  // Pendant lamps above black island, higher & clear of cabinets
+  for (const lx of [106, 194]) {
+    const p1 = isoP(lx, 470, 178), p2 = isoP(lx, 408, 178);
+    inner += '<line x1="' + p1[0].toFixed(1) + '" y1="' + p1[1].toFixed(1) + '" x2="' + p2[0].toFixed(1) + '" y2="' + p2[1].toFixed(1) + '" stroke="#b0b6c2" stroke-width="1.6"/>';
+    const a = isoP(lx - 11, 406, 178), b = isoP(lx + 11, 406, 178), c = isoP(lx + 18, 386, 178), d = isoP(lx - 18, 386, 178);
+    inner += '<polygon points="' + ptsStr([a, b, c, d]) + '" fill="#1d1d22"/>';
+  }
+  const iPts = [[58,0,218],[244,0,218],[244,96,218],[58,96,218]].map(p => isoP(p[0], p[1], p[2]));
+  const icx = (iPts[0][0] + iPts[2][0]) / 2, icy = (iPts[0][1] + iPts[2][1]) / 2 + 6;
+  inner += '<text x="' + icx.toFixed(1) + '" y="' + icy.toFixed(1) + '" text-anchor="middle" font-size="14" font-weight="500" fill="#ffffff">台面 · ' + ambient.length + '</text>';
+
+  let floorSvg = '';
+  for (let gx = -200; gx <= 260; gx += 46) {
+    const a = isoP(gx, 0, -24), b = isoP(gx, 0, 250);
+    floorSvg += '<line x1="' + a[0].toFixed(1) + '" y1="' + a[1].toFixed(1) + '" x2="' + b[0].toFixed(1) + '" y2="' + b[1].toFixed(1) + '" stroke="#eaebf0" stroke-width="1"/>';
+  }
+  for (let gz = -20; gz <= 250; gz += 46) {
+    const a = isoP(-205, 0, gz), b = isoP(265, 0, gz);
+    floorSvg += '<line x1="' + a[0].toFixed(1) + '" y1="' + a[1].toFixed(1) + '" x2="' + b[0].toFixed(1) + '" y2="' + b[1].toFixed(1) + '" stroke="#eaebf0" stroke-width="1"/>';
+  }
+  const vbX = (isoBox2D.minX - 14).toFixed(1), vbY = (isoBox2D.minY - 16).toFixed(1);
+  const vbW = (isoBox2D.maxX - isoBox2D.minX + 28).toFixed(1), vbH = (isoBox2D.maxY - isoBox2D.minY + 30).toFixed(1);
+  const svg = '<div class="kitchen-svg-wrap' + (intro ? ' kitchen-cam-intro' : '') + '"><svg viewBox="' + vbX + ' ' + vbY + ' ' + vbW + ' ' + vbH + '" style="width:100%;height:auto;display:block;overflow:visible" xmlns="http://www.w3.org/2000/svg">' + floorSvg + inner + '</svg></div>';
+  return '<div style="padding:16px 2px 0">' + svg + '</div>';
 }
+
 function fridgeCompItems(arr) {
   if (!arr.length) return '<div class="comp-empty">空</div>';
   return arr.map(i => '<div class="comp-item" data-act="edit-item" data-id="' + i.id + '"><div class="ci-name">' + esc(i.name_zh || i.name_en) + '</div><div class="ci-right"><span class="ci-days ' + (i.days_left <= 3 ? 'warm' : '') + '">' + i.days_left + 'd</span></div></div>').join('');
